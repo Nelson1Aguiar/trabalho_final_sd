@@ -1,0 +1,9 @@
+{
+  "RabbitMQ": {
+    "Host": "rabbitmq",
+    "Port": 5672,
+    "Username": "platform",
+    "Password": "rabbit-local"
+  },
+  "UsersUrl": "http://users:8080"
+}

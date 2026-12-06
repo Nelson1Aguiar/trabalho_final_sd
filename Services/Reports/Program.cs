@@ -2,7 +2,7 @@ using Infrastructure;
 using Reports;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.AddApiServices("reports");
+builder.AddApiServices();
 builder.Services.AddSingleton<MessageBroker>();
 builder.Services.AddHostedService<ReportProjection>();
 builder.Services.AddSingleton<ReportMetrics>();

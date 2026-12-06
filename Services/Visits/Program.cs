@@ -4,9 +4,9 @@ using Contracts.Queues;
 using Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.AddApiServices("visits");
+builder.AddApiServices();
 builder.Services.AddGrpcClient<QueueDispatch.QueueDispatchClient>(options =>
-    options.Address = new Uri(builder.Configuration["QUEUES_GRPC"] ?? "http://queues:8081"));
+    options.Address = new Uri(builder.Configuration.RequiredValue("QueuesGrpc")));
 builder.Services.AddSingleton<VisitCalls>();
 builder.Services.AddSingleton<Counters>();
 builder.Services.AddSingleton<MessageBroker>();

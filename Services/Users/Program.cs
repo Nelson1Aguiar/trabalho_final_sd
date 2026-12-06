@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Identity;
 using Users;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.AddApiServices("users");
+builder.AddApiServices();
 builder.Services.AddSingleton<PasswordHasher<string>>();
 builder.Services.AddSingleton<Accounts>();
 var app = builder.Build();

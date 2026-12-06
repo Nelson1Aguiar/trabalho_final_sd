@@ -2,10 +2,7 @@ name: vez
 
 x-service: &service
   restart: unless-stopped
-  environment: &config
-    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-    RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
-    JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+  networks: [services, data, events]
   depends_on:
     postgres:
       condition: service_healthy
@@ -15,13 +12,15 @@ x-service: &service
 services:
   postgres:
     build: ./infra/postgres
-    environment:
-      POSTGRES_USER: platform
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    networks: [data]
+    env_file:
+      - ./infra/postgres/.env.example
+      - path: ./infra/postgres/.env
+        required: false
     volumes:
       - data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U platform -d reports && psql -U platform -d reports -Atqc 'select 1'"]
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d reports && psql -U \"$$POSTGRES_USER\" -d reports -Atqc 'select 1'"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -30,9 +29,11 @@ services:
   rabbitmq:
     hostname: rabbitmq
     build: ./infra/rabbitmq
-    environment:
-      RABBITMQ_DEFAULT_USER: platform
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
+    networks: [events]
+    env_file:
+      - ./infra/rabbitmq/.env.example
+      - path: ./infra/rabbitmq/.env
+        required: false
     volumes:
       - messages:/var/lib/rabbitmq
     healthcheck:
@@ -47,10 +48,7 @@ services:
     build:
       context: .
       dockerfile: Services/Users/Dockerfile
-    environment:
-      <<: *config
-      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
+    networks: [services, data]
     depends_on:
       postgres:
         condition: service_healthy
@@ -72,8 +70,7 @@ services:
     build:
       context: .
       dockerfile: Services/Notifications/Dockerfile
-    environment:
-      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
+    networks: [events]
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -84,16 +81,23 @@ services:
       context: .
       dockerfile: Services/Reports/Dockerfile
 
+  notification-sockets:
+    build: ./Services/Notifications/SocketIO
+    networks: [services, events]
+    depends_on:
+      users:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
   frontend:
     build: ./frontend
-    environment:
-      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
-    depends_on:
-      - users
-      - notifications
+    networks: [web]
     restart: unless-stopped
 
   api:
+    networks: [web, services]
     build:
       context: .
       dockerfile: API/Dockerfile
@@ -101,6 +105,7 @@ services:
       - "127.0.0.1:${PORT:-8080}:8080"
     depends_on:
       - frontend
+      - notification-sockets
       - users
       - queues
       - visits
@@ -110,3 +115,12 @@ services:
 volumes:
   data:
   messages:
+
+networks:
+  web:
+  services:
+    internal: true
+  data:
+    internal: true
+  events:
+    internal: true

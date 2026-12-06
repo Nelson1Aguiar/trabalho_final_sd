@@ -23,22 +23,22 @@ public static class Platform
 
     public static SymmetricSecurityKey SigningKey(this IConfiguration config)
     {
-        var bytes = Encoding.UTF8.GetBytes(config.RequiredValue("JWT_SECRET"));
-        if (bytes.Length < 32) throw new InvalidOperationException("JWT_SECRET must be at least 32 bytes long.");
+        var bytes = Encoding.UTF8.GetBytes(config.RequiredValue("Jwt:SigningKey"));
+        if (bytes.Length < 32) throw new InvalidOperationException("Jwt:SigningKey must be at least 32 bytes long.");
         return new SymmetricSecurityKey(bytes);
     }
 
-    public static void AddApiServices(this WebApplicationBuilder builder, string databaseName)
+    public static void AddApiServices(this WebApplicationBuilder builder)
     {
         DefaultTypeMap.MatchNamesWithUnderscores = true;
         var config = builder.Configuration;
         var connection = new NpgsqlConnectionStringBuilder
         {
-            Host = config["POSTGRES_HOST"] ?? "postgres",
-            Port = config.GetValue("POSTGRES_PORT", 5432),
-            Database = databaseName,
-            Username = config["POSTGRES_USER"] ?? "platform",
-            Password = config.RequiredValue("POSTGRES_PASSWORD")
+            Host = config.RequiredValue("Postgres:Host"),
+            Port = config.GetRequiredSection("Postgres:Port").Get<int>(),
+            Database = config.RequiredValue("Postgres:Database"),
+            Username = config.RequiredValue("Postgres:Username"),
+            Password = config.RequiredValue("Postgres:Password")
         };
         builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection.ConnectionString));
         builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>

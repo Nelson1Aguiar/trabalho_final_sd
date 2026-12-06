@@ -5,6 +5,7 @@ builder.Services.AddHttpForwarder();
 var app = builder.Build();
 var services = app.Configuration.GetRequiredSection("Services").Get<Dictionary<string, string>>()!;
 var frontend = app.Configuration.GetRequiredSection("Frontend").Value!;
+var notificationSockets = app.Configuration.GetRequiredSection("NotificationSockets").Value!;
 
 app.UseWebSockets();
 app.MapGet("/health", () => Results.Ok());
@@ -16,5 +17,6 @@ foreach (var (name, address) in services)
 }
 
 app.Map("/api/{**path}", () => Results.NotFound());
+app.MapForwarder("/socket.io/{**path}", notificationSockets);
 app.MapForwarder("/{**path}", frontend);
 app.Run();

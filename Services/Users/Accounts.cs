@@ -41,10 +41,10 @@ public sealed class Accounts(NpgsqlDataSource dataSource, PasswordHasher<string>
 
     public async Task EnsureManagerAccount()
     {
-        var email = NormalizeEmail(config.RequiredValue("ADMIN_EMAIL"));
-        var password = config.RequiredValue("ADMIN_PASSWORD");
+        var email = NormalizeEmail(config.RequiredValue("InitialManager:Email"));
+        var password = config.RequiredValue("InitialManager:Password");
         if (password.Length is < 8 or > 128 || !MailAddress.TryCreate(email, out _))
-            throw new InvalidOperationException("Check ADMIN_EMAIL and ADMIN_PASSWORD.");
+            throw new InvalidOperationException("Check InitialManager:Email and InitialManager:Password.");
         var result = await Register(new("Manager", email, password), "manager");
         if (result is IStatusCodeHttpResult { StatusCode: 400 })
             throw new InvalidOperationException("The initial manager account details are invalid.");

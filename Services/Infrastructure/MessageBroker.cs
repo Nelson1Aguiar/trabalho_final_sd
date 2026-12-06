@@ -17,10 +17,10 @@ public sealed class MessageBroker(IConfiguration config)
 
     public Task<IConnection> Connect(CancellationToken ct) => new ConnectionFactory
     {
-        HostName = config["RABBITMQ_HOST"] ?? "rabbitmq",
-        Port = config.GetValue("RABBITMQ_PORT", 5672),
-        UserName = config["RABBITMQ_USER"] ?? "platform",
-        Password = config.RequiredValue("RABBITMQ_PASSWORD"),
+        HostName = config.RequiredValue("RabbitMQ:Host"),
+        Port = config.GetRequiredSection("RabbitMQ:Port").Get<int>(),
+        UserName = config.RequiredValue("RabbitMQ:Username"),
+        Password = config.RequiredValue("RabbitMQ:Password"),
         AutomaticRecoveryEnabled = false
     }.CreateConnectionAsync(ct);
 

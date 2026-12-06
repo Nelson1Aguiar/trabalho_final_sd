@@ -1,0 +1,57 @@
+services:
+  api:
+    volumes:
+      - type: bind
+        source: ${SETTINGS_DIR:-./.local/runtime-settings}/api.json
+        target: /app/appsettings.json
+        read_only: true
+        bind:
+          create_host_path: false
+  users:
+    volumes:
+      - type: bind
+        source: ${SETTINGS_DIR:-./.local/runtime-settings}/users.json
+        target: /app/appsettings.json
+        read_only: true
+        bind:
+          create_host_path: false
+  queues:
+    volumes:
+      - type: bind
+        source: ${SETTINGS_DIR:-./.local/runtime-settings}/queues.json
+        target: /app/appsettings.json
+        read_only: true
+        bind:
+          create_host_path: false
+  visits:
+    volumes:
+      - type: bind
+        source: ${SETTINGS_DIR:-./.local/runtime-settings}/visits.json
+        target: /app/appsettings.json
+        read_only: true
+        bind:
+          create_host_path: false
+  reports:
+    volumes:
+      - type: bind
+        source: ${SETTINGS_DIR:-./.local/runtime-settings}/reports.json
+        target: /app/appsettings.json
+        read_only: true
+        bind:
+          create_host_path: false
+  notifications:
+    volumes:
+      - type: bind
+        source: ${SETTINGS_DIR:-./.local/runtime-settings}/notifications.json
+        target: /app/appsettings.json
+        read_only: true
+        bind:
+          create_host_path: false
+  notification-sockets:
+    volumes:
+      - type: bind
+        source: ${SETTINGS_DIR:-./.local/runtime-settings}/notification-sockets.json
+        target: /app/settings.json
+        read_only: true
+        bind:
+          create_host_path: false

@@ -18,6 +18,8 @@ services:
     <<: *certificate
   frontend:
     <<: *certificate
+  notification-sockets:
+    <<: *certificate
 secrets:
   local_ca:
     file: ./.local/ca.crt

@@ -6,10 +6,10 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(server =>
 {
-    server.ListenAnyIP(builder.Configuration.GetValue("HTTP_PORT", 8080), port => port.Protocols = HttpProtocols.Http1);
-    server.ListenAnyIP(builder.Configuration.GetValue("GRPC_PORT", 8081), port => port.Protocols = HttpProtocols.Http2);
+    server.ListenAnyIP(builder.Configuration.GetRequiredSection("Ports:Http").Get<int>(), port => port.Protocols = HttpProtocols.Http1);
+    server.ListenAnyIP(builder.Configuration.GetRequiredSection("Ports:Grpc").Get<int>(), port => port.Protocols = HttpProtocols.Http2);
 });
-builder.AddApiServices("queues");
+builder.AddApiServices();
 builder.Services.AddGrpc();
 builder.Services.AddSingleton<QueueCatalog>();
 builder.Services.AddSingleton<Tickets>();

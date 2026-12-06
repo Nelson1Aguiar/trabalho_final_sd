@@ -14,7 +14,7 @@ Use a separate Compose project for the upgrade. The steps below restore backups 
    docker exec vez-rabbitmq-1 rabbitmqctl list_queues name messages_ready messages_unacknowledged
    ```
 
-2. Keep the existing manager email and password in your environment. Start only PostgreSQL in the new project. The target databases must be empty. Choose a protected backup directory outside the repository.
+2. Prepare the per-service files described in the [project README](../../../README.md#configuration-by-service). Set the existing manager email and password in the private Users JSON under `InitialManager`. Include `-f compose.yaml -f compose.settings.yaml` for the target deployment when using private JSON files. Start only PostgreSQL in the new project. The target databases must be empty. Choose a protected backup directory outside the repository.
 
    ```powershell
    $env:COMPOSE_PROJECT_NAME = 'vez-upgrade'

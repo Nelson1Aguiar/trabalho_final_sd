@@ -1,17 +1,14 @@
 import { createServer } from "node:http";
-import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import amqp from "amqplib";
-import express from "express";
 import { Server } from "socket.io";
 
-const app = express();
-const http = createServer(app);
+const { RabbitMQ: broker, UsersUrl: usersUrl } = JSON.parse(
+  readFileSync(new URL("./settings.json", import.meta.url), "utf8"),
+);
+const http = createServer((_, res) => res.writeHead(404).end());
 const io = new Server(http, { transports: ["websocket"] });
-const usersUrl = process.env.USERS_URL ?? "http://users:8080";
-
-app.disable("x-powered-by");
-app.use(express.static(fileURLToPath(new URL("./public", import.meta.url))));
 
 io.use(async (socket, next) => {
   try {
@@ -43,9 +40,10 @@ async function dispatchNotices() {
     let connection;
     try {
       connection = await amqp.connect({
-        hostname: process.env.RABBITMQ_HOST ?? "rabbitmq",
-        username: process.env.RABBITMQ_USER ?? "platform",
-        password: process.env.RABBITMQ_PASSWORD,
+        hostname: broker.Host,
+        port: broker.Port,
+        username: broker.Username,
+        password: broker.Password,
         heartbeat: 15,
       });
       const connectionClosed = new Promise((resolve) => connection.once("close", resolve));
@@ -80,5 +78,5 @@ async function dispatchNotices() {
   }
 }
 
-http.listen(8080, "0.0.0.0", () => console.log("Frontend listening on port 8080."));
+http.listen(8080, "0.0.0.0", () => console.log("Notification sockets listening on port 8080."));
 void dispatchNotices();
