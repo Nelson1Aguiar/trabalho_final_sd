@@ -1,0 +1,5 @@
+﻿<Project>
+  <ItemGroup>
+    <None Update="schema.sql" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

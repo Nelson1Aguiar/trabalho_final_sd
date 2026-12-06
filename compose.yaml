@@ -1,0 +1,112 @@
+name: vez
+
+x-microsservico: &microsservico
+  restart: unless-stopped
+  environment: &config
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
+    RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Defina RABBITMQ_PASSWORD}
+    JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET}
+  depends_on:
+    postgres:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
+
+services:
+  postgres:
+    build: ./infra/postgres
+    environment:
+      POSTGRES_USER: plataforma
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
+    volumes:
+      - dados:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U plataforma -d relatorios && psql -U plataforma -d relatorios -Atqc 'select 1'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  rabbitmq:
+    hostname: rabbitmq
+    build: ./infra/rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: plataforma
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Defina RABBITMQ_PASSWORD}
+    volumes:
+      - mensagens:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 6s
+      retries: 30
+    restart: unless-stopped
+
+  usuarios:
+    <<: *microsservico
+    build:
+      context: .
+      dockerfile: MS/Usuarios/Dockerfile
+    environment:
+      <<: *config
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Defina ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Defina ADMIN_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  filas:
+    <<: *microsservico
+    build:
+      context: .
+      dockerfile: MS/Filas/Dockerfile
+
+  atendimentos:
+    <<: *microsservico
+    build:
+      context: .
+      dockerfile: MS/Atendimentos/Dockerfile
+
+  notificacoes:
+    <<: *microsservico
+    build:
+      context: .
+      dockerfile: MS/Notificacoes/Dockerfile
+    environment:
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Defina RABBITMQ_PASSWORD}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  relatorios:
+    <<: *microsservico
+    build:
+      context: .
+      dockerfile: MS/Relatorios/Dockerfile
+
+  frontend:
+    build: ./frontend
+    environment:
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Defina RABBITMQ_PASSWORD}
+    depends_on:
+      - usuarios
+      - notificacoes
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: API/Dockerfile
+    ports:
+      - "127.0.0.1:${PORT:-8080}:8080"
+    depends_on:
+      - frontend
+      - usuarios
+      - filas
+      - atendimentos
+      - relatorios
+    restart: unless-stopped
+
+volumes:
+  dados:
+  mensagens:
