@@ -1,0 +1,22 @@
+syntax = "proto3";
+package queues;
+option csharp_namespace = "Contracts.Queues";
+
+service QueueDispatch {
+  rpc CallNext (CallRequest) returns (ReservedTicket);
+}
+
+message CallRequest {
+  string operation_id = 1;
+  string queue_id = 2;
+  string counter = 3;
+}
+
+message ReservedTicket {
+  bool found = 1;
+  string ticket_id = 2;
+  string user_id = 3;
+  string code = 4;
+  int64 issued_at_ms = 5;
+  int64 called_at_ms = 6;
+}

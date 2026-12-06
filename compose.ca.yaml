@@ -1,23 +1,23 @@
-x-certificado: &certificado
+x-certificate: &certificate
   build:
     secrets:
-      - ca_local
+      - local_ca
 
 services:
   api:
-    <<: *certificado
-  usuarios:
-    <<: *certificado
-  filas:
-    <<: *certificado
-  atendimentos:
-    <<: *certificado
-  notificacoes:
-    <<: *certificado
-  relatorios:
-    <<: *certificado
+    <<: *certificate
+  users:
+    <<: *certificate
+  queues:
+    <<: *certificate
+  visits:
+    <<: *certificate
+  notifications:
+    <<: *certificate
+  reports:
+    <<: *certificate
   frontend:
-    <<: *certificado
+    <<: *certificate
 secrets:
-  ca_local:
+  local_ca:
     file: ./.local/ca.crt

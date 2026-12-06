@@ -1,11 +1,11 @@
-﻿{
+{
   "name": "vez-frontend",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test:e2e": "node --test tests/fluxo.test.js"
+    "test:e2e": "node --test tests/queue-workflow.test.js"
   },
   "dependencies": {
     "amqplib": "0.10.9",

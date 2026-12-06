@@ -1,237 +1,237 @@
-﻿import { acesso, painel, minhasSenhas, balcao, relatorios, gestao, perfil } from "./telas.js";
+import { authentication, dashboard, myTickets, serviceDesk, reports, management, profile } from "./views.js";
 
-const conteudo = document.querySelector("#conteudo");
-const sair = document.querySelector("#sair");
-const avisos = document.querySelector("#avisos");
+const content = document.querySelector("#content");
+const signOut = document.querySelector("#signOut");
+const notices = document.querySelector("#notices");
 let token = sessionStorage.getItem("vez.token");
-let usuario;
+let user;
 let socket;
-let cadastro = false;
-let aba = "inicio";
-let filaId,
-  guicheId,
-  filtro = "";
-let versao = 0;
-let ultimaTela = "";
-let agendado;
-const recebidos = new Set();
+let registration = false;
+let tab = "home";
+let queueId,
+  counterId,
+  filter = "";
+let revision = 0;
+let lastMarkup = "";
+let refreshTimer;
+const receivedNotices = new Set();
 
-function informar(texto, erro = false) {
-  const aviso = document.createElement("p");
-  aviso.textContent = texto;
-  aviso.className = erro ? "erro" : "sucesso";
-  avisos.append(aviso);
-  setTimeout(() => aviso.remove(), 7000);
+function showNotice(text, error = false) {
+  const notice = document.createElement("p");
+  notice.textContent = text;
+  notice.className = error ? "error" : "success";
+  notices.append(notice);
+  setTimeout(() => notice.remove(), 7000);
 }
 
-async function api(caminho, metodo = "GET", dados) {
-  const resposta = await fetch("/api/" + caminho, {
-    method: metodo,
+async function api(path, method = "GET", request) {
+  const response = await fetch("/api/" + path, {
+    method,
     headers: {
       "content-type": "application/json",
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     },
-    body: dados === undefined ? undefined : JSON.stringify(dados),
+    body: request === undefined ? undefined : JSON.stringify(request),
   });
-  if (resposta.status === 401) {
-    if (token) encerrar();
+  if (response.status === 401) {
+    if (token) endSession();
     throw new Error(
-      caminho === "usuarios/login"
-        ? "E-mail ou senha incorretos."
-        : "Entre novamente para continuar.",
+      path === "users/login"
+        ? "Incorrect email or password."
+        : "Sign in again to continue.",
     );
   }
-  const valor = await resposta.json().catch(() => null);
-  if (!resposta.ok) throw new Error(valor?.erro ?? "Não foi possível concluir a operação.");
-  return valor;
+  const value = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(value?.error ?? "The request could not be completed.");
+  return value;
 }
 
-function encerrar() {
+function endSession() {
   socket?.disconnect();
   sessionStorage.removeItem("vez.token");
-  token = usuario = null;
-  recebidos.clear();
-  avisos.replaceChildren();
-  versao++;
-  sair.hidden = true;
-  cadastro = false;
-  conteudo.innerHTML = acesso(false);
+  token = user = null;
+  receivedNotices.clear();
+  notices.replaceChildren();
+  revision++;
+  signOut.hidden = true;
+  registration = false;
+  content.innerHTML = authentication(false);
 }
 
-function agendar() {
-  if (!usuario || !["inicio", "guiche", "relatorios"].includes(aba) || agendado) return;
-  agendado = setTimeout(() => {
-    agendado = null;
-    atualizar().catch((e) => informar(e.message, true));
+function scheduleRefresh() {
+  if (!user || !["home", "counter", "reports"].includes(tab) || refreshTimer) return;
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null;
+    refresh().catch((e) => showNotice(e.message, true));
   }, 120);
 }
 
-function iniciarSessao(sessao) {
-  token = sessao.token;
-  usuario = sessao.usuario;
+function startSession(session) {
+  token = session.token;
+  user = session.user;
   sessionStorage.setItem("vez.token", token);
-  conectar();
-  abrir();
+  connect();
+  renderPage();
 }
 
-function conectar() {
+function connect() {
   socket?.disconnect();
   socket = window.io({ auth: { token }, transports: ["websocket"] });
-  for (const evento of ["connect", "sincronizar", "fila.atualizada"]) socket.on(evento, agendar);
-  socket.on("aviso", (aviso) => {
-    if (recebidos.has(aviso.id)) return;
-    recebidos.add(aviso.id);
-    if (recebidos.size > 200) recebidos.delete(recebidos.values().next().value);
-    informar(aviso.texto);
+  for (const event of ["connect", "sync", "queue.updated"]) socket.on(event, scheduleRefresh);
+  socket.on("notice", (notice) => {
+    if (receivedNotices.has(notice.id)) return;
+    receivedNotices.add(notice.id);
+    if (receivedNotices.size > 200) receivedNotices.delete(receivedNotices.values().next().value);
+    showNotice(notice.text);
   });
 }
 
-function abrir() {
-  if (!usuario) {
-    conteudo.innerHTML = acesso(cadastro);
+function renderPage() {
+  if (!user) {
+    content.innerHTML = authentication(registration);
     return;
   }
-  const permitidas = ["inicio", "perfil"];
-  if (usuario.papel !== "cliente") permitidas.push("guiche", "relatorios");
-  if (usuario.papel === "gestor") permitidas.push("gestao");
-  const destino = location.hash.slice(1);
-  aba = permitidas.includes(destino) ? destino : "inicio";
-  sair.hidden = false;
-  ultimaTela = "";
-  conteudo.innerHTML = painel(usuario, aba);
-  atualizar().catch((e) => informar(e.message, true));
+  const allowedTabs = ["home", "profile"];
+  if (user.role !== "customer") allowedTabs.push("counter", "reports");
+  if (user.role === "manager") allowedTabs.push("management");
+  const destination = location.hash.slice(1);
+  tab = allowedTabs.includes(destination) ? destination : "home";
+  signOut.hidden = false;
+  lastMarkup = "";
+  content.innerHTML = dashboard(user, tab);
+  refresh().catch((e) => showNotice(e.message, true));
 }
 
-async function atualizar() {
-  if (!usuario) return;
-  const leitura = ++versao;
+async function refresh() {
+  if (!user) return;
+  const requestRevision = ++revision;
   const area = document.querySelector("#area");
   let html;
-  if (aba === "inicio") {
-    const [filas, senhas, historico] = await Promise.all([
-      api("filas"),
-      api("filas/minhas-senhas"),
-      api("atendimentos"),
+  if (tab === "home") {
+    const [queues, tickets, history] = await Promise.all([
+      api("queues"),
+      api("queues/my-tickets"),
+      api("visits"),
     ]);
-    html = minhasSenhas(filas, senhas, historico);
-  } else if (aba === "guiche") {
-    const [filas, guiches, historico] = await Promise.all([
-      api("filas"),
-      api("atendimentos/guiches"),
-      api("atendimentos"),
+    html = myTickets(queues, tickets, history);
+  } else if (tab === "counter") {
+    const [queues, counters, history] = await Promise.all([
+      api("queues"),
+      api("visits/counters"),
+      api("visits"),
     ]);
-    if (leitura !== versao) return;
-    filaId ??= filas[0]?.id;
-    guicheId ??= guiches[0]?.id;
-    const espera = filaId ? await api(`filas/${filaId}/espera`) : [];
-    if (leitura !== versao) return;
-    html = balcao(filas, guiches, filaId, guicheId, espera, historico, usuario.id);
-  } else if (aba === "relatorios") {
-    const [filas, dados] = await Promise.all([
-      api("filas"),
-      api("relatorios" + (filtro ? "?filaId=" + filtro : "")),
+    if (requestRevision !== revision) return;
+    queueId ??= queues[0]?.id;
+    counterId ??= counters[0]?.id;
+    const waitingList = queueId ? await api(`queues/${queueId}/waiting`) : [];
+    if (requestRevision !== revision) return;
+    html = serviceDesk(queues, counters, queueId, counterId, waitingList, history, user.id);
+  } else if (tab === "reports") {
+    const [queues, report] = await Promise.all([
+      api("queues"),
+      api("reports" + (filter ? "?queueId=" + filter : "")),
     ]);
-    html = relatorios(filas, filtro, dados);
-  } else if (aba === "gestao") {
-    html = gestao(await api("filas"));
+    html = reports(queues, filter, report);
+  } else if (tab === "management") {
+    html = management(await api("queues"));
   } else {
-    html = perfil(usuario);
+    html = profile(user);
   }
-  if (leitura !== versao || !area.isConnected) return;
-  if (ultimaTela !== html) {
+  if (requestRevision !== revision || !area.isConnected) return;
+  if (lastMarkup !== html) {
     area.innerHTML = html;
-    ultimaTela = html;
+    lastMarkup = html;
   }
   area.setAttribute("aria-busy", "false");
 }
 
-async function enviar(form) {
-  const dados = Object.fromEntries(new FormData(form));
-  if (form.id === "acesso") {
-    if (cadastro) await api("usuarios", "POST", dados);
-    const sessao = await api("usuarios/login", "POST", { email: dados.email, senha: dados.senha });
-    iniciarSessao(sessao);
+async function submitForm(form) {
+  const request = Object.fromEntries(new FormData(form));
+  if (form.id === "authentication") {
+    if (registration) await api("users", "POST", request);
+    const session = await api("users/login", "POST", { email: request.email, password: request.password });
+    startSession(session);
     return;
   }
-  if (form.id === "perfil") {
-    iniciarSessao(await api("usuarios/me", "PUT", dados));
+  if (form.id === "profile") {
+    startSession(await api("users/me", "PUT", request));
   } else {
-    const destinos = {
-      "nova-fila": ["filas", "POST"],
-      "novo-guiche": ["atendimentos/guiches", "POST"],
-      atendente: ["usuarios/atendentes", "POST"],
-      renomear: [`filas/${dados.id}`, "PUT"],
+    const endpoints = {
+      "new-queue": ["queues", "POST"],
+      "new-counter": ["visits/counters", "POST"],
+      agent: ["users/agents", "POST"],
+      rename: [`queues/${request.id}`, "PUT"],
     };
-    const [caminho, metodo] = destinos[form.id];
-    await api(caminho, metodo, dados);
+    const [path, method] = endpoints[form.id];
+    await api(path, method, request);
     form.reset();
-    await atualizar();
+    await refresh();
   }
-  informar("Alterações salvas.");
+  showNotice("Changes saved.");
 }
 
-async function acionar(botao) {
-  if (botao.dataset.acao === "alternar") {
-    cadastro = !cadastro;
-    abrir();
+async function handleAction(button) {
+  if (button.dataset.action === "toggle") {
+    registration = !registration;
+    renderPage();
     return;
   }
-  if (botao.dataset.emitir) {
-    await api(`filas/${botao.dataset.emitir}/senhas`, "POST");
-  } else if (botao.dataset.acao === "chamar") {
-    await api("atendimentos/chamadas", "POST", {
-      operacaoId: crypto.randomUUID(),
-      filaId,
-      guicheId,
+  if (button.dataset.issue) {
+    await api(`queues/${button.dataset.issue}/tickets`, "POST");
+  } else if (button.dataset.action === "callNext") {
+    await api("visits/calls", "POST", {
+      operationId: crypto.randomUUID(),
+      queueId,
+      counterId,
     });
-  } else if (botao.dataset.concluir) {
-    await api(`atendimentos/${botao.dataset.concluir}/conclusao`, "POST");
+  } else if (button.dataset.complete) {
+    await api(`visits/${button.dataset.complete}/complete`, "POST");
   }
-  await atualizar();
+  await refresh();
 }
 
-async function enquantoEnvia(botao, executar) {
-  botao.disabled = true;
+async function whileSubmitting(button, execute) {
+  button.disabled = true;
   try {
-    await executar();
-  } catch (erro) {
-    informar(erro.message, true);
+    await execute();
+  } catch (error) {
+    showNotice(error.message, true);
   } finally {
-    if (botao.isConnected) botao.disabled = false;
+    if (button.isConnected) button.disabled = false;
   }
 }
 
-conteudo.addEventListener("submit", (evento) => {
-  evento.preventDefault();
-  const form = evento.target;
-  enquantoEnvia(form.querySelector("button"), () => enviar(form));
+content.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.target;
+  whileSubmitting(form.querySelector("button"), () => submitForm(form));
 });
-conteudo.addEventListener("click", (evento) => {
-  const botao = evento.target.closest(
-    "button[data-acao],button[data-emitir],button[data-concluir]",
+content.addEventListener("click", (event) => {
+  const button = event.target.closest(
+    "button[data-action],button[data-issue],button[data-complete]",
   );
-  if (botao) enquantoEnvia(botao, () => acionar(botao));
+  if (button) whileSubmitting(button, () => handleAction(button));
 });
-conteudo.addEventListener("change", (evento) => {
-  const { id, value } = evento.target;
-  if (id === "fila") filaId = value;
-  else if (id === "guiche") guicheId = value;
-  else if (id === "filtro") filtro = value;
+content.addEventListener("change", (event) => {
+  const { id, value } = event.target;
+  if (id === "queue") queueId = value;
+  else if (id === "counter") counterId = value;
+  else if (id === "filter") filter = value;
   else return;
-  atualizar().catch((e) => informar(e.message, true));
+  refresh().catch((e) => showNotice(e.message, true));
 });
-sair.addEventListener("click", encerrar);
-window.addEventListener("hashchange", abrir);
+signOut.addEventListener("click", endSession);
+window.addEventListener("hashchange", renderPage);
 setInterval(() => {
-  if (!document.hidden) agendar();
+  if (!document.hidden) scheduleRefresh();
 }, 15000);
 if (token) {
   try {
-    usuario = await api("usuarios/me");
-    conectar();
-  } catch (erro) {
-    encerrar();
-    informar(erro.message, true);
+    user = await api("users/me");
+    connect();
+  } catch (error) {
+    endSession();
+    showNotice(error.message, true);
   }
 }
-abrir();
+renderPage();

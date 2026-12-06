@@ -1,7 +1,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /repo/API
 COPY API/API.csproj .
-RUN --mount=type=secret,id=ca_local,target=/usr/local/share/ca-certificates/ca-local.crt \
+RUN --mount=type=secret,id=local_ca,target=/usr/local/share/ca-certificates/ca-local.crt \
     if [ -f /usr/local/share/ca-certificates/ca-local.crt ]; then update-ca-certificates; fi \
     && dotnet restore API.csproj
 COPY API/ .

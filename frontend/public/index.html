@@ -1,25 +1,25 @@
-﻿<!doctype html>
-<html lang="pt-BR">
+<!doctype html>
+<html lang="en-US">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#18392d" />
-    <title>Vez · Filas de atendimento</title>
-    <link rel="stylesheet" href="/estilo.css" />
+    <title>Vez · Service queues</title>
+    <link rel="stylesheet" href="/styles.css" />
     <script defer src="/socket.io/socket.io.js"></script>
     <script type="module" src="/app.js"></script>
   </head>
   <body>
     <header>
-      <div class="barra">
-        <a class="marca" href="#inicio" aria-label="Vez, início"
+      <div class="toolbar">
+        <a class="brand" href="#home" aria-label="Vez home"
           ><i aria-hidden="true"></i>vez<span>.</span></a
         >
-        <span class="produto">Filas de atendimento</span>
-        <button id="sair" class="sair" hidden>Sair</button>
+        <span class="product">Service queues</span>
+        <button id="signOut" class="sign-out" hidden>Sign out</button>
       </div>
     </header>
-    <div id="avisos" role="status" aria-live="polite"></div>
-    <main id="conteudo"></main>
+    <div id="notices" role="status" aria-live="polite"></div>
+    <main id="content"></main>
   </body>
 </html>

@@ -1,0 +1,172 @@
+import assert from "node:assert/strict";
+import { randomInt, randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+import test from "node:test";
+import { io } from "socket.io-client";
+
+const base = process.env.BASE_URL ?? "http://127.0.0.1:8080";
+const password = "Integration-test-2026";
+const suffix = randomUUID().slice(0, 8);
+
+async function request(path, { token, method = "GET", payload, status = 200 } = {}) {
+  const response = await fetch(base + "/api/" + path, {
+    method,
+    headers: {
+      "content-type": "application/json",
+      ...(token && { authorization: "Bearer " + token }),
+    },
+    body: payload && JSON.stringify(payload),
+    signal: AbortSignal.timeout(15000),
+  });
+  const body = await response.text();
+  assert.equal(response.status, status, method + " " + path + " " + body.slice(0, 500));
+  return body ? JSON.parse(body) : null;
+}
+
+async function login(email, password) {
+  const { token } = await request("users/login", {
+    method: "POST",
+    payload: { email, password },
+  });
+  return token;
+}
+
+async function createAccount(name, manager) {
+  const email = name + "-" + suffix + "@test.local";
+  await request(manager ? "users/agents" : "users", {
+    method: "POST",
+    token: manager,
+    payload: { name, email, password },
+    status: 201,
+  });
+  return login(email, password);
+}
+
+async function waitUntil(readValue, ready) {
+  const deadline = Date.now() + 15000;
+  do {
+    const value = await readValue();
+    if (ready(value)) return value;
+    await delay(150);
+  } while (Date.now() < deadline);
+  assert.fail("The expected condition was not met within 15 seconds.");
+}
+
+async function listenForNotices(t, token) {
+  const socket = io(base, {
+    auth: { token },
+    transports: ["websocket"],
+    reconnection: false,
+    autoConnect: false,
+  });
+  t.after(() => socket.close());
+  const notices = [];
+  socket.on("notice", (notice) => notices.push(notice.text));
+  await new Promise((resolve, reject) => {
+    socket.once("connect", resolve);
+    socket.once("connect_error", reject);
+    socket.connect();
+  });
+  return notices;
+}
+
+test(
+  "FIFO ordering, concurrent calls, private notices and reporting",
+  { timeout: 60000 },
+  async (t) => {
+    const manager = await login(
+      process.env.ADMIN_EMAIL ?? "manager@queue.local",
+      process.env.ADMIN_PASSWORD ?? "Manager-local-2026",
+    );
+    const [ana, bia, luiz, caio] = await Promise.all([
+      createAccount("Ana"),
+      createAccount("Bia"),
+      createAccount("Luiz", manager),
+      createAccount("Caio", manager),
+    ]);
+    const [anaNotices, biaNotices] = await Promise.all([listenForNotices(t, ana), listenForNotices(t, bia)]);
+    const profile = await request("users/me", { token: ana });
+    assert.equal(profile.role, "customer");
+    const updated = await request("users/me", { token: ana, method: "PUT", payload: { name: "Ana Smith" } });
+    assert.equal(updated.user.name, "Ana Smith");
+    const prefix = Array.from({ length: 5 }, () => String.fromCharCode(65 + randomInt(26))).join(
+      "",
+    );
+    const { id: queueId } = await request("queues", {
+      token: manager,
+      method: "POST",
+      payload: { name: "Test " + suffix, prefix },
+      status: 201,
+    });
+    async function createCounter(name) {
+      const { id } = await request("visits/counters", {
+        token: manager,
+        method: "POST",
+        payload: { name: name + " " + suffix },
+        status: 201,
+      });
+      return id;
+    }
+    const queueName = "Renamed " + suffix;
+    await request(`queues/${queueId}`, { token: manager, method: "PUT", payload: { name: queueName }, status: 204 });
+    assert.equal((await request("queues", { token: manager })).find((queue) => queue.id === queueId).name, queueName);
+    const [firstCounter, secondCounter] = await Promise.all([createCounter("Counter A"), createCounter("Counter B")]);
+    const issue = (token, status = 201) =>
+      request(`queues/${queueId}/tickets`, { token, method: "POST", status });
+    const callNext = (token, dispatchRequest, status = 200) =>
+      request("visits/calls", { token, method: "POST", payload: dispatchRequest, status });
+    const complete = (token, id, status = 200) =>
+      request(`visits/${id}/complete`, { token, method: "POST", status });
+
+    await request("reports", { token: ana, status: 403 });
+    await request("visits/counters", { status: 401 });
+    const firstTicket = await issue(ana);
+    assert.equal((await issue(ana, 200)).id, firstTicket.id);
+    await issue(bia);
+    const waiting = await request(`queues/${queueId}/waiting`, { token: manager });
+    assert.equal(waiting.length, 2);
+    assert.equal(waiting[0].code, firstTicket.code);
+    assert.equal((await request("queues/my-tickets", { token: bia }))[0].position, 2);
+
+    const first = { queueId, counterId: firstCounter, operationId: randomUUID() };
+    const [open, replay] = await Promise.all([callNext(luiz, first), callNext(luiz, first)]);
+    assert.equal(open.ticketId, firstTicket.id);
+    assert.equal(replay.id, open.id);
+    await callNext(caio, { queueId, counterId: firstCounter, operationId: randomUUID() }, 409);
+    await waitUntil(
+      () => anaNotices,
+      (list) => list.some((text) => text.includes("please go to")),
+    );
+    await waitUntil(
+      () => biaNotices,
+      (list) => list.some((text) => text.includes("next in line")),
+    );
+    assert.ok(!biaNotices.some((text) => text.includes(firstTicket.code)));
+    assert.equal((await request("queues/my-tickets", { token: bia }))[0].position, 1);
+    await complete(caio, open.id, 404);
+    await complete(luiz, open.id);
+    await complete(luiz, open.id);
+    const thirdTicket = await issue(ana);
+    const visits = await Promise.all([
+      callNext(luiz, { queueId, counterId: firstCounter, operationId: randomUUID() }),
+      callNext(caio, { queueId, counterId: secondCounter, operationId: randomUUID() }),
+    ]);
+    assert.equal(new Set(visits.map((a) => a.ticketId)).size, 2);
+    assert.ok(visits.some((a) => a.ticketId === thirdTicket.id));
+    await Promise.all([complete(luiz, visits[0].id), complete(caio, visits[1].id)]);
+    await callNext(luiz, { queueId, counterId: firstCounter, operationId: randomUUID() }, 409);
+
+    const result = await waitUntil(
+      () => request("reports?queueId=" + queueId, { token: manager }),
+      (r) => r.totals.completed === 3 && r.totals.called === 3 && r.totals.issued === 3,
+    );
+    assert.ok(result.totals.averageWaitSeconds >= 0);
+    assert.deepEqual(
+      result.staff.map((p) => p.completed),
+      [2, 1],
+    );
+    const history = await request("visits", { token: bia });
+    assert.equal(history.length, 1);
+    assert.equal(history[0].status, "completed");
+  },
+);

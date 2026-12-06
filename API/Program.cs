@@ -3,18 +3,18 @@ builder.WebHost.ConfigureKestrel(server => server.Limits.MaxRequestBodySize = 16
 builder.Services.AddHttpForwarder();
 
 var app = builder.Build();
-var servicos = app.Configuration.GetRequiredSection("Servicos").Get<Dictionary<string, string>>()!;
+var services = app.Configuration.GetRequiredSection("Services").Get<Dictionary<string, string>>()!;
 var frontend = app.Configuration.GetRequiredSection("Frontend").Value!;
 
 app.UseWebSockets();
 app.MapGet("/health", () => Results.Ok());
-app.MapGet("/api", () => new { nome = "Vez", recursos = servicos.Keys.Select(nome => $"/api/{nome}") });
+app.MapGet("/api", () => new { name = "Vez", resources = services.Keys.Select(name => $"/api/{name}") });
 
-foreach (var (nome, endereco) in servicos)
+foreach (var (name, address) in services)
 {
-    app.MapForwarder($"/api/{nome}/{{**caminho}}", endereco);
+    app.MapForwarder($"/api/{name}/{{**path}}", address);
 }
 
-app.Map("/api/{**caminho}", () => Results.NotFound());
-app.MapForwarder("/{**caminho}", frontend);
+app.Map("/api/{**path}", () => Results.NotFound());
+app.MapForwarder("/{**path}", frontend);
 app.Run();

@@ -1,4 +1,0 @@
-CREATE DATABASE usuarios;
-CREATE DATABASE filas;
-CREATE DATABASE atendimentos;
-CREATE DATABASE relatorios;
