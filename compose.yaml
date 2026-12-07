@@ -70,7 +70,7 @@ services:
     build:
       context: .
       dockerfile: Services/Notifications/Dockerfile
-    networks: [services, events]
+    networks: [services, events, data]
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -83,7 +83,7 @@ services:
 
   notification-sockets:
     build: ./Services/Notifications/SocketIO
-    networks: [services, events]
+    networks: [services, events, data]
     depends_on:
       users:
         condition: service_started
@@ -97,7 +97,7 @@ services:
     restart: unless-stopped
 
   api:
-    networks: [web, services]
+    networks: [web, services, data]
     build:
       context: .
       dockerfile: API/Dockerfile

@@ -11,7 +11,6 @@ builder.Services.AddSingleton<ReportMetrics>();
 builder.Services.AddHostedService<LogRetention>();
 var app = builder.Build();
 app.ObserveRequests();
-app.MapApplicationLogs();
 app.MapGet("/api/reports", (Guid? queueId, ReportMetrics reportMetrics) => reportMetrics.GetMetrics(queueId))
     .RequireAuthorization(Platform.Staff);
 await app.RunObservedAsync(async () =>

@@ -1,5 +1,5 @@
 ﻿using System.Diagnostics;
-using System.Net.Http.Json;
+using Npgsql;
 using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.Builder;
@@ -52,7 +52,7 @@ public static class ApplicationLogging
         app.Lifetime.ApplicationStopping.Register(() => writer.Record("info", "Host", "Service stopping"));
         app.Use(async (context, next) =>
         {
-            if (context.Request.Path == "/internal/logs" || context.Request.Path == "/health")
+            if (context.Request.Path == "/health")
             {
                 await next(context);
                 return;
@@ -77,16 +77,14 @@ public sealed class LogWriter : BackgroundService, ILoggerProvider
 {
     private readonly Channel<LogEntry> queue = Channel.CreateBounded<LogEntry>(2048);
     private readonly string service;
-    private readonly HttpClient client = new() { Timeout = TimeSpan.FromSeconds(4) };
-    private readonly Uri endpoint;
+    private readonly string? connectionString;
     private long dropped;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public LogWriter(string service, IConfiguration config)
     {
         this.service = service;
-        endpoint = new Uri(config["Observability:Endpoint"] ?? "http://reports:8080/internal/logs");
-        client.DefaultRequestHeaders.Add("X-Log-Key", config["Observability:Key"] ?? "local-example-log-key");
+        connectionString = config["Observability:ConnectionString"];
     }
 
     public ILogger CreateLogger(string categoryName) => new ServiceLogger(this, categoryName);
@@ -107,11 +105,32 @@ public sealed class LogWriter : BackgroundService, ILoggerProvider
         WriteConsole(entry);
         try
         {
-            using var response = await client.PostAsJsonAsync(endpoint, new[] { entry });
-            response.EnsureSuccessStatusCode();
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            await SaveAsync(new[] { entry }, deadline.Token);
         }
-        catch (HttpRequestException) { }
-        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is NpgsqlException or OperationCanceledException or InvalidOperationException or ArgumentException)
+        {
+            Console.Error.WriteLine(JsonSerializer.Serialize(entry with { Category = "Observability", Message = "Failed to persist fatal event", ExceptionType = ex.GetType().Name }, Json));
+        }
+    }
+
+    private async Task SaveAsync(IEnumerable<LogEntry> entries, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw new InvalidOperationException("Configure Observability:ConnectionString.");
+        await using var db = new NpgsqlConnection(connectionString);
+        await db.OpenAsync(ct);
+        await using var command = new NpgsqlCommand("""
+            insert into application_logs
+            (id, occurred_at, service, level, category, message, trace_id, exception_type, method, route, status, duration_ms)
+            select id, timestamp, service, level, category, message, "traceId", "exceptionType", method, route, status, "durationMs"
+            from jsonb_to_recordset(cast($1 as jsonb)) as log(
+            id uuid, timestamp timestamptz, service text, level text, category text, message text,
+            "traceId" text, "exceptionType" text, method text, route text, status int, "durationMs" double precision)
+            on conflict (id) do nothing
+            """, db);
+        command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = JsonSerializer.Serialize(entries, Json) });
+        await command.ExecuteNonQueryAsync(ct);
     }
 
     private static void WriteConsole(LogEntry entry) =>
@@ -128,15 +147,7 @@ public sealed class LogWriter : BackgroundService, ILoggerProvider
             {
                 try
                 {
-                    using var response = await client.PostAsJsonAsync(endpoint, batch, stoppingToken);
-                    if ((int)response.StatusCode is 400 or 413 or 415)
-                    {
-                        WriteConsole(new(Guid.NewGuid(), DateTimeOffset.UtcNow, service, "error", "Observability",
-                            $"Collector rejected {batch.Count} log entries (HTTP {(int)response.StatusCode})", null, null));
-                        batch.Clear();
-                        continue;
-                    }
-                    response.EnsureSuccessStatusCode();
+                    await SaveAsync(batch, stoppingToken);
                     batch.Clear();
                     var lost = Interlocked.Exchange(ref dropped, 0);
                     if (lost > 0) Record("warn", "Observability", $"Database log queue overflow: {lost} entries");
@@ -145,7 +156,7 @@ public sealed class LogWriter : BackgroundService, ILoggerProvider
                 {
                     if (++failures == 1)
                         WriteConsole(new(Guid.NewGuid(), DateTimeOffset.UtcNow, service, "error", "Observability",
-                            "Log collector unavailable; retrying batch", null, ex.GetType().Name));
+                            "Cannot write to log database; retrying batch", null, ex.GetType().Name));
                     await Task.Delay(TimeSpan.FromSeconds(Math.Min(failures, 10)), stoppingToken);
                 }
             }
@@ -171,7 +182,12 @@ public sealed class LogWriter : BackgroundService, ILoggerProvider
                 .FirstOrDefault(pair => pair.Key == "{OriginalFormat}").Value as string;
             var severity = level switch { LogLevel.Warning => "warn", LogLevel.Error => "error",
                 LogLevel.Critical => "critical", _ => "info" };
-            writer.Record(severity, category, template ?? id.Name ?? $"Event {id.Id}", exception);
+            var message = template ?? id.Name ?? $"Event {id.Id}";
+            if (state is IEnumerable<KeyValuePair<string, object?>> fields)
+                foreach (var field in fields)
+                    if (field.Value is Guid value && field.Key is "EventId" or "TicketId" or "OperationId")
+                        message = message.Replace("{" + field.Key + "}", value.ToString());
+            writer.Record(severity, category, message, exception);
         }
     }
 }

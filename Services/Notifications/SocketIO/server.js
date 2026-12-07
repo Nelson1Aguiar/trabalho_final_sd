@@ -88,6 +88,7 @@ async function dispatchNotices() {
             occurredAt: event.occurredAt,
           });
         }
+        log("info", "Queue update broadcast" + (/^[a-f0-9-]{36}$/i.test(event.id) ? " for event " + event.id : ""));
         channel.ack(message);
       });
       io.emit("sync");

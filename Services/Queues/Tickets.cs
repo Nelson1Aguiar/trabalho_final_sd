@@ -10,7 +10,7 @@ public record TicketStatus(Guid Id, Guid QueueId, string Queue, string Code, Dat
     DateTime? CalledAt, string? Counter, long? Position);
 public record WaitingCustomer(string Code, string Name, DateTime IssuedAt);
 
-public sealed class Tickets(NpgsqlDataSource dataSource)
+public sealed class Tickets(Observability.LogWriter events, NpgsqlDataSource dataSource)
 {
     internal const string Columns = "id, queue_id, user_id, code, issued_at, called_at, counter";
 
@@ -43,6 +43,7 @@ public sealed class Tickets(NpgsqlDataSource dataSource)
         await Outbox.Enqueue(db, tx, new(Guid.NewGuid(), "ticket.issued", queueId, ticket.IssuedAt, ticket.Id,
             userId, code, first ? userId : null, first ? code : null));
         await tx.CommitAsync();
+        events.Record("info", "ticket.issued", $"Ticket {ticket.Id}");
         return Results.Created("/api/queues/my-tickets", ticket);
     }
 

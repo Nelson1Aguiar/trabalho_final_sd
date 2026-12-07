@@ -5,6 +5,7 @@
   "type": "module",
   "dependencies": {
     "amqplib": "0.10.9",
+    "pg": "8.23.1",
     "socket.io": "4.8.3"
   }
 }

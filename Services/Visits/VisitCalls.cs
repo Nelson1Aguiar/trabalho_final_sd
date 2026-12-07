@@ -11,7 +11,7 @@ public record DispatchRequest(Guid OperationId, Guid QueueId, Guid CounterId);
 public record Visit(Guid Id, Guid CounterId, string Counter, Guid QueueId, Guid AgentId, string Agent,
     string Status, Guid? TicketId, Guid? CustomerId, string? Code, DateTime? CalledAt, DateTime? CompletedAt);
 
-public sealed class VisitCalls(NpgsqlDataSource dataSource, QueueDispatch.QueueDispatchClient queues, ILogger<VisitCalls> log)
+public sealed class VisitCalls(Observability.LogWriter events, NpgsqlDataSource dataSource, QueueDispatch.QueueDispatchClient queues, ILogger<VisitCalls> log)
 {
     private const string Columns = """
         id, counter_id, counter, queue_id, agent_id, agent, status, ticket_id, customer_id, code, called_at, completed_at
@@ -98,6 +98,7 @@ public sealed class VisitCalls(NpgsqlDataSource dataSource, QueueDispatch.QueueD
             customerId, ticket.Code, Counter: call.Counter, AgentId: call.AgentId, Agent: call.Agent,
             IssuedAt: DateTimeOffset.FromUnixTimeMilliseconds(ticket.IssuedAtMs).UtcDateTime));
         await tx.CommitAsync(ct);
+        events.Record("info", "visit.started", $"Ticket {ticketId}");
         return visit;
     }
 
@@ -119,6 +120,7 @@ public sealed class VisitCalls(NpgsqlDataSource dataSource, QueueDispatch.QueueD
             visit.CompletedAt!.Value, visit.TicketId, visit.CustomerId, visit.Code,
             Counter: visit.Counter, AgentId: agentId, Agent: visit.Agent));
         await tx.CommitAsync();
+        events.Record("info", "visit.completed", $"Ticket {visit.TicketId}");
         return Results.Ok(visit);
     }
 

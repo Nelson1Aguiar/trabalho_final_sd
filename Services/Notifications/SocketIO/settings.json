@@ -7,7 +7,6 @@
   },
   "UsersUrl": "http://users:8080",
   "Observability": {
-    "Endpoint": "http://reports:8080/internal/logs",
-    "Key": "local-example-log-key"
+    "ConnectionString": "postgresql://platform:postgres-local@postgres:5432/reports"
   }
 }

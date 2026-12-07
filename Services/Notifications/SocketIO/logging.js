@@ -1,9 +1,13 @@
+import pg from "pg";
 ﻿import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
 export function createLogger(settings = {}) {
-  const endpoint = process.env.Observability__Endpoint ?? settings.Endpoint ?? "http://reports:8080/internal/logs";
-  const key = process.env.Observability__Key ?? settings.Key ?? "local-example-log-key";
+  const pool = new pg.Pool({
+    connectionString: process.env.Observability__ConnectionString ?? settings.ConnectionString,
+    max: 2, connectionTimeoutMillis: 4000,
+  });
+  pool.on("error", error => output(entry("error", "Idle log database connection failed", error)));
   const pending = [];
   let delivery;
   let dropped = 0;
@@ -25,17 +29,13 @@ export function createLogger(settings = {}) {
     while (pending.length) {
       const batch = pending.slice(0, 64);
       try {
-        const response = await fetch(endpoint, {
-          method: "POST", headers: { "content-type": "application/json", "X-Log-Key": key },
-          body: JSON.stringify(batch), signal: AbortSignal.timeout(4000),
-        });
-        await response.body?.cancel();
-        if ([400, 413, 415].includes(response.status)) {
-          output(entry("error", `Collector rejected ${batch.length} log entries (HTTP ${response.status})`));
-          pending.splice(0, batch.length);
-          continue;
-        }
-        if (!response.ok) throw new Error("Collector unavailable");
+        await pool.query(`
+          insert into application_logs (id, occurred_at, service, category, level, message, exception_type)
+          select id, timestamp, service, category, level, message, "exceptionType"
+          from jsonb_to_recordset($1::jsonb) as log(id uuid, timestamp timestamptz, service text,
+            category text, level text, message text, "exceptionType" text)
+          on conflict (id) do nothing
+        `, [JSON.stringify(batch)]);
         pending.splice(0, batch.length);
         failures = 0;
         if (dropped) {
@@ -45,7 +45,7 @@ export function createLogger(settings = {}) {
           pending.push(warning);
         }
       } catch (error) {
-        if (++failures === 1) output(entry("error", "Log collector unavailable; retrying batch", error));
+        if (++failures === 1) output(entry("error", "Log database unavailable; retrying batch", error));
         await delay(Math.min(failures, 10) * 1000);
       }
     }

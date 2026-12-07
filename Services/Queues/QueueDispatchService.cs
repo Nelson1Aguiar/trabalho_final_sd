@@ -6,7 +6,7 @@ using Npgsql;
 
 namespace Queues;
 
-public sealed class QueueDispatchService(NpgsqlDataSource dataSource) : QueueDispatch.QueueDispatchBase
+public sealed class QueueDispatchService(Observability.LogWriter events, NpgsqlDataSource dataSource) : QueueDispatch.QueueDispatchBase
 {
     public override async Task<ReservedTicket> CallNext(CallRequest dispatchRequest, ServerCallContext context)
     {
@@ -50,6 +50,7 @@ public sealed class QueueDispatchService(NpgsqlDataSource dataSource) : QueueDis
                 call.Id, call.UserId, call.Code, next?.UserId, next?.Code, dispatchRequest.Counter));
         }
         await tx.CommitAsync();
+        if (call != null) events.Record("info", "ticket.called", $"Ticket {call.Id}");
         return Response(call);
     }
 

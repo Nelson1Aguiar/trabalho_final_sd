@@ -87,6 +87,7 @@ public abstract class Consumer(string queue, MessageBroker broker, ILogger log) 
                 var queueEvent = JsonSerializer.Deserialize<QueueEvent>(delivery.Body.Span, MessageBroker.Json)
                     ?? throw new JsonException("The event payload is empty.");
                 await HandleEvent(queueEvent, publisher, ct);
+                Logger.LogInformation("Processed event {EventId} for ticket {TicketId}", queueEvent.Id, queueEvent.TicketId);
                 await channel.BasicAckAsync(delivery.DeliveryTag, false, ct);
             }
             catch (Exception error)
