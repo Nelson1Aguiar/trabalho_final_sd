@@ -7,6 +7,9 @@
     "test:e2e": "node --test tests/queue-workflow.test.js"
   },
   "devDependencies": {
+    "@fontsource-variable/bricolage-grotesque": "5.3.1",
+    "@fontsource-variable/dm-sans": "5.3.1",
+    "@phosphor-icons/web": "2.1.2",
     "socket.io-client": "4.8.4"
   },
   "overrides": {

@@ -13,4 +13,10 @@ ENV NGINX_ENVSUBST_OUTPUT_DIR=/usr/share/nginx/html/config
 COPY endpoints.json.template /etc/nginx/templates/endpoints.json.template
 COPY public/ /usr/share/nginx/html/
 COPY --from=assets /build/node_modules/socket.io-client/dist/socket.io.min.js /usr/share/nginx/html/socket.io.min.js
+COPY --from=assets /build/node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2 /usr/share/nginx/html/fonts/dm-sans.woff2
+COPY --from=assets /build/node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2 /usr/share/nginx/html/fonts/bricolage.woff2
+COPY --from=assets /build/node_modules/@phosphor-icons/web/src/regular/Phosphor.woff2 /build/node_modules/@phosphor-icons/web/src/regular/style.css /usr/share/nginx/html/fonts/icons/
+COPY --from=assets /build/node_modules/@fontsource-variable/dm-sans/LICENSE /usr/share/nginx/html/fonts/DM-Sans-LICENSE
+COPY --from=assets /build/node_modules/@fontsource-variable/bricolage-grotesque/LICENSE /usr/share/nginx/html/fonts/Bricolage-LICENSE
+COPY --from=assets /build/node_modules/@phosphor-icons/web/LICENSE /usr/share/nginx/html/fonts/icons/LICENSE
 EXPOSE 8080

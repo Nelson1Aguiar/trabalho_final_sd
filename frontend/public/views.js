@@ -1,205 +1,265 @@
 export function escapeHtml(value) {
   return String(value ?? "").replace(
     /[&<>"']/g,
-    (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character],
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
   );
 }
-
-const timeFormatter = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
-const dateTimeFormatter = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
-const numberFormatter = new Intl.NumberFormat("pt-BR");
-const visitStatusLabels = new Map([
-  ["pending", "Em reserva"],
-  ["open", "Em atendimento"],
-  ["completed", "Concluído"],
-]);
-const roleLabels = new Map([
-  ["customer", "Cliente"],
-  ["agent", "Atendente"],
-  ["manager", "Gestor"],
-]);
-const formatTime = (timestamp) => timeFormatter.format(new Date(timestamp));
-const formatDateTime = (timestamp) => dateTimeFormatter.format(new Date(timestamp));
-const emptyState = (text) => `<p class="empty-state">${text}</p>`;
-
+const e = escapeHtml;
+const roles = { manager: "Gestor", agent: "Atendente", customer: "Cliente" };
+const pages = {
+  home: ["Minhas senhas", "ticket", "Retire uma senha e acompanhe sua vez."],
+  counter: [
+    "Guichê",
+    "storefront",
+    "Chame a próxima senha e acompanhe os atendimentos.",
+  ],
+  reports: [
+    "Relatórios",
+    "chart-bar",
+    "Consulte os resultados de atendimento por fila.",
+  ],
+  management: [
+    "Gestão",
+    "sliders-horizontal",
+    "Organize as filas, os guichês e o acesso da equipe.",
+  ],
+  profile: [
+    "Perfil",
+    "user-circle",
+    "Consulte os dados e as permissões da sua conta.",
+  ],
+};
+const time = new Intl.DateTimeFormat("pt-BR", {
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const dateTime = new Intl.DateTimeFormat("pt-BR", {
+  dateStyle: "short",
+  timeStyle: "short",
+});
+const number = new Intl.NumberFormat("pt-BR");
+const icon = (name) => `<i class="ph ph-${name}" aria-hidden="true"></i>`;
+const tile = (name, tone = "") =>
+  `<span class="tile ${tone}">${icon(name)}</span>`;
+const pill = (text, tone = "") =>
+  `<span class="pill ${tone}">${e(text)}</span>`;
+const empty = (symbol, title, explanation = "") =>
+  `<div class="empty">${tile(symbol)}<div><strong>${title}</strong>${explanation ? `<p>${explanation}</p>` : ""}</div></div>`;
+const sectionHead = (symbol, title, extra = "") =>
+  `<div class="section-head"><h2>${icon(symbol)}${title}</h2>${extra}</div>`;
+const count = (value) => `<span class="count">${number.format(value)}</span>`;
+const states = {
+  pending: "Em reserva",
+  open: "Em atendimento",
+  completed: "Concluído",
+};
+function initials(name) {
+  const words = name.trim().split(/\s+/u);
+  return e(
+    (words[0][0] + (words.length > 1 ? words.at(-1)[0] : "")).toLocaleUpperCase(
+      "pt-BR",
+    ),
+  );
+}
+export function identity(user) {
+  return `<span class="avatar">${initials(user.name)}</span><span class="id-text">${e(user.name)}<small>${roles[user.role]}</small></span>`;
+}
+function passwordField(label, name, creating = true) {
+  return `<label>${label}<span class="password"><input name="${name}" type="password" autocomplete="${creating ? "new-password" : "current-password"}" ${creating ? 'minlength="8"' : ""} maxlength="128" required><button type="button" class="icon-btn" data-action="password" aria-label="Mostrar senha" aria-pressed="false">${icon("eye")}</button></span>${creating ? "<small>Use de 8 a 128 caracteres.</small>" : ""}</label>`;
+}
 export function authentication(registration) {
-  return `<div class="authentication">
-    <section class="hero">
-      <h1>Seu lugar<br><em>na fila.</em></h1>
-      <p>Retire uma senha e acompanhe sua posição até ser chamado.</p>
-      <div class="ticket-sample" aria-hidden="true"><div class="ticket-stub">FILA DIGITAL</div><div class="ticket-body">
-        <span>Senha de atendimento</span><strong>A–001</strong><i class="barcode"></i></div></div>
-    </section>
-    <section class="auth-form"><h2>${registration ? "Criar conta" : "Entrar"}</h2>
-      <form id="authentication">
-        ${registration ? '<label>Nome<input name="name" autocomplete="name" minlength="2" maxlength="80" required></label>' : ""}
-        <label>E-mail<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
-        <label>Senha<input name="password" type="password" autocomplete="${registration ? "new-password" : "current-password"}"
-          ${registration ? 'minlength="8" placeholder="De 8 a 128 caracteres"' : ""} maxlength="128" required></label>
-        <button>${registration ? "Criar conta e entrar" : "Entrar"} <span aria-hidden="true">→</span></button>
-      </form><p class="toggle">${registration ? "Já tem uma conta?" : "Primeiro acesso?"}
-        <button class="link" data-action="toggle">${registration ? "Entrar" : "Criar conta"}</button></p>
-    </section></div>`;
+  return `<div class="auth-layout" id="workspace" tabindex="-1">
+    <section class="auth-form"><div class="auth-wrap">${tile(registration ? "user-plus" : "sign-in")}
+      <h1>${registration ? "Crie sua conta" : "Boas-vindas"}</h1>
+      <p>${registration ? "Cadastre seus dados para retirar uma senha." : "Entre para acessar suas filas de atendimento."}</p>
+      <form id="authentication">${registration ? '<label>Nome<input name="name" autocomplete="name" minlength="2" maxlength="80" required></label>' : ""}
+        <label>E-mail<input name="email" type="email" autocomplete="username" placeholder="voce@exemplo.com" maxlength="254" required></label>
+        ${passwordField("Senha", "password", registration)}
+        <button type="submit">${registration ? "Criar conta e entrar" : "Entrar"}${icon("arrow-right")}</button>
+      </form><p class="toggle">${registration ? "Já tem uma conta?" : "Primeiro acesso?"} <button class="text-btn" data-action="toggle">${registration ? "Entrar" : "Criar conta"}</button></p>
+    </div></section>
+    <aside class="poster"><div class="poster-content"><h2>Acompanhe<br><em>sua senha.</em></h2>
+    <p>Acompanhe sua posição e receba um aviso quando sua senha for chamada.</p></div>
+    <div class="paper-stack" aria-hidden="true"><div class="paper-back"></div><div class="paper"><div class="paper-title">${icon("ticket")} Fila Digital</div><small>Senha de atendimento</small><b>A–001</b><div class="paper-stub"><i class="barcode"></i>${icon("arrow-up-right")}</div></div></div></aside>
+  </div>`;
 }
-
+function allowedPages(role) {
+  if (role === "manager")
+    return ["home", "counter", "reports", "management", "profile"];
+  if (role === "agent") return ["home", "counter", "reports", "profile"];
+  return ["home", "profile"];
+}
 export function dashboard(user, tab) {
-  const tabs = [
-    ["home", "Minhas senhas"],
-    ["profile", "Perfil"],
-  ];
-  if (user.role !== "customer")
-    tabs.splice(1, 0, ["counter", "Guichê"], ["reports", "Relatórios"]);
-  if (user.role === "manager") tabs.splice(-1, 0, ["management", "Gestão"]);
-  return `<div class="page-header"><div><p class="label">Atendimento</p><h1>${escapeHtml(tabs.find(([id]) => id === tab)?.[1])}</h1></div>
-    <span class="identity">${escapeHtml(user.name)}</span></div>
-    <nav aria-label="Menu principal">${tabs
-      .map(
-        ([id, name]) => `<a href="#${id}" ${tab === id ? 'aria-current="page"' : ""}>${name}</a>`,
-      )
-      .join("")}</nav>
-    <div id="area" aria-busy="true"><p>Carregando…</p></div>`;
+  const links = allowedPages(user.role).map((key) => {
+    const [label, symbol] = pages[key];
+    return `<a href="#${key}" ${tab === key ? 'aria-current="page"' : ""}>${icon(symbol)}<span>${label}</span></a>`;
+  });
+  return `<div class="shell"><nav class="sidebar" aria-label="Menu principal">${links.join("")}</nav>
+    <section class="work" id="workspace" tabindex="-1"><div class="page-head"><h1>${pages[tab][0]}</h1><p>${pages[tab][2]}</p></div>
+    <div id="area" aria-busy="true"><p class="loading">Carregando…</p></div></section></div>`;
 }
-
+const asTime = (value) => time.format(new Date(value));
+const asDate = (value) => dateTime.format(new Date(value));
 export function myTickets(queues, tickets, visits) {
-  const statuses = new Map(visits.map((visit) => [visit.ticketId, visit.status]));
-  const waitingQueueIds = new Set(tickets.filter((ticket) => ticket.position != null).map((ticket) => ticket.queueId));
-  function ticketStatus(ticket) {
-    if (ticket.position != null) return `Posição ${ticket.position}`;
-    return statuses.get(ticket.id) === "completed" ? "Concluída" : "Chamada";
-  }
-  return `<div class="columns"><section><h2>Filas disponíveis</h2>
-    ${queues
-      .map(
-        (queue) => `<article class="row"><div><h3>${escapeHtml(queue.name)}</h3>
-      <p>${queue.waiting} em espera</p></div><button data-issue="${queue.id}"
-      ${waitingQueueIds.has(queue.id) ? "disabled" : ""}>Retirar senha</button></article>`,
+  const status = new Map(visits.map((v) => [v.ticketId, v.status]));
+  const completed = (t) => status.get(t.id) === "completed";
+  const waiting = new Set(
+    tickets.filter((t) => t.position != null).map((t) => t.queueId),
+  );
+  const active = tickets.filter((ticket) => !completed(ticket));
+  const past = tickets.filter(completed);
+  const ticketCard = (t) => {
+    const done = completed(t);
+    const called = t.calledAt && !done;
+    return `<article class="pass ${done ? "finished" : called ? "called" : ""}">
+      <div class="pass-head"><span>${icon("ticket")}${e(t.queue)}</span>${pill(done ? "Concluída" : called ? "Chamada" : "Em espera", called ? "mint" : "")}</div>
+      <strong class="pass-code">${e(t.code)}</strong><p>${t.calledAt ? `${e(t.counter)} · ${asTime(t.calledAt)}` : `Posição na fila <b>${t.position}ª</b>`}</p>
+      <div class="pass-foot">${icon("clock")}Emitida em ${asDate(t.issuedAt)}</div></article>`;
+  };
+  return `<div class="split ${active.length ? "active-tickets" : ""}"><section class="panel">${sectionHead("stack", "Filas disponíveis", count(queues.length))}
+    <div class="rows">${
+      queues
+        .map(
+          (
+            q,
+          ) => `<article class="item">${tile("stack")}<div class="grow"><h3>${e(q.name)}</h3><p>${number.format(q.waiting)} em espera</p></div>
+    <button class="compact" data-issue="${e(q.id)}" ${waiting.has(q.id) ? "disabled" : ""}>${waiting.has(q.id) ? "Senha retirada" : "Retirar senha"}</button></article>`,
+        )
+        .join("") ||
+      empty(
+        "stack",
+        "Nenhuma fila disponível",
+        "As filas cadastradas aparecerão aqui.",
       )
-      .join("")}
-    </section><section><h2>Suas senhas</h2>
-    ${
-      tickets.length
-        ? tickets
-            .map(
-              (ticket) => `<article class="ticket"><div class="ticket-header"><span>${escapeHtml(ticket.queue)}</span>
-      <span class="status">${ticketStatus(ticket)}</span></div><strong>${escapeHtml(ticket.code)}</strong>
-      <p>${ticket.calledAt ? `${escapeHtml(ticket.counter)} · Chamada às ${formatTime(ticket.calledAt)}` : "Aguardando chamada"}
-        · ${formatDateTime(ticket.issuedAt)}</p></article>`,
-            )
-            .join("")
-        : emptyState("Você ainda não retirou uma senha.")
-    }</section></div>`;
+    }</div></section>
+    <section class="panel">${sectionHead("ticket", "Suas senhas", count(tickets.length))}<div class="passes">${active.map(ticketCard).join("") || empty("ticket", past.length ? "Nenhuma senha em andamento." : "Você ainda não retirou uma senha.", "Escolha uma fila disponível para começar.")}
+      ${past.length ? `<details class="past-tickets"><summary>Senhas concluídas (${past.length})</summary>${past.map(ticketCard).join("")}</details>` : ""}</div></section></div>`;
 }
-
-export function options(items, selected) {
+function options(items, selected) {
   return items
     .map(
       (item) =>
-        `<option value="${item.id}" ${item.id === selected ? "selected" : ""}>${escapeHtml(item.name)}</option>`,
+        `<option value="${e(item.id)}"${item.id === selected ? " selected" : ""}>${e(item.name)}</option>`,
     )
     .join("");
 }
-
-export function serviceDesk(queues, counters, queueId, counterId, waitingList, history, userId) {
+export function serviceDesk(
+  queues,
+  counters,
+  queueId,
+  counterId,
+  waitingList,
+  history,
+  userId,
+) {
   const current = history.find(
-    (visit) => visit.agentId === userId && ["open", "pending"].includes(visit.status),
+    (v) => v.agentId === userId && ["open", "pending"].includes(v.status),
   );
-  const counter = counters.find((item) => item.id === counterId);
-  return `<div class="columns"><section><h2>Chamar senhas</h2><div class="card">
-    <label>Fila<select id="queue">${options(queues, queueId)}</select></label>
-    <label>Guichê<select id="counter">${options(counters, counterId)}</select></label>
+  const counter = counters.find((c) => c.id === counterId);
+  return `<section class="panel desk">${sectionHead("megaphone", "Chamar senhas")}
+    <div class="desk-controls"><label>Fila<select id="queue">${options(queues, queueId) || "<option>Nenhuma fila</option>"}</select></label>
+    <label>Guichê<select id="counter">${options(counters, counterId) || "<option>Nenhum guichê</option>"}</select></label>
     ${
       current
-        ? `<p>${escapeHtml(current.counter)} · ${escapeHtml(current.code ?? "Reserva em andamento")}</p>
-      <button data-complete="${current.id}" ${current.status === "pending" ? "disabled" : ""}>Concluir atendimento</button>`
-        : `<button data-action="callNext" ${!counter || counter.status || !waitingList.length ? "disabled" : ""}>${counter?.status ? "Guichê ocupado" : "Chamar próxima senha"}</button>`
-    }
-    </div><h2>Em espera</h2>${
-      waitingList.length
-        ? waitingList
-            .map(
-              (ticket) => `<div class="row"><b>${escapeHtml(ticket.code)}</b>
-      <span>${escapeHtml(ticket.name)}</span><time>${formatTime(ticket.issuedAt)}</time></div>`,
-            )
-            .join("")
-        : emptyState("A fila está vazia.")
-    }</section>
-    <section><h2>Atendimentos recentes</h2>${
-      history.length
-        ? history
-            .map(
-              (visit) => `<article class="row">
-      <div><h3>${escapeHtml(visit.code ?? "Reservando senha")}</h3><p>${escapeHtml(visit.counter)} · ${escapeHtml(visit.agent)}</p></div>
-      <span class="status">${visitStatusLabels.get(visit.status) ?? "Situação indisponível"}</span></article>`,
-            )
-            .join("")
-        : emptyState("Ainda não há atendimentos.")
-    }</section></div>`;
+        ? `<button data-complete="${e(current.id)}" ${current.status === "pending" ? "disabled" : ""}>${icon("check-circle")}Concluir atendimento</button>`
+        : `<button data-action="callNext" ${!counter || counter.status || !waitingList.length ? "disabled" : ""}>${icon("megaphone")}${counter?.status ? "Guichê ocupado" : "Chamar próxima senha"}</button>`
+    }</div>
+    ${current ? `<div class="now-serving">${icon("ticket")} ${e(current.code ?? "Reserva em andamento")} · ${e(current.counter)}</div>` : ""}</section>
+    <div class="split"><section class="panel">${sectionHead("users-three", "Em espera", count(waitingList.length))}
+    ${waitingList.map((t, i) => `<div class="item"><span class="place">${i + 1}º</span><div class="grow"><h3>${e(t.code)}</h3><p>${e(t.name)}</p></div><time>${asTime(t.issuedAt)}</time></div>`).join("") || empty("users-three", "A fila está vazia.", "As próximas senhas aparecerão aqui.")}</section>
+    <section class="panel">${sectionHead("clock-counter-clockwise", "Atendimentos recentes")}
+    ${history.map((v) => `<article class="item"><div class="grow"><h3>${e(v.code ?? "Reservando senha")}</h3><p>${e(v.counter)} · ${e(v.agent)}</p></div>${pill(states[v.status] ?? "Indisponível", v.status === "open" ? "mint" : "")}</article>`).join("") || empty("clock", "Ainda não há atendimentos.")}</section></div>`;
 }
-
 export function reports(queues, filter, report) {
   const { totals, staff } = report;
-  const seconds = totals.averageWaitSeconds == null ? null : Math.round(totals.averageWaitSeconds);
+  const seconds =
+    totals.averageWaitSeconds == null
+      ? null
+      : Math.round(totals.averageWaitSeconds);
   const duration =
     seconds == null
       ? "—"
       : seconds < 60
         ? `${seconds} s`
-        : `${numberFormatter.format(Math.floor(seconds / 60))} min ${seconds % 60} s`;
+        : `${number.format(Math.floor(seconds / 60))} min ${seconds % 60} s`;
   const metrics = [
-    ["Senhas emitidas", numberFormatter.format(totals.issued)],
-    ["Chamadas", numberFormatter.format(totals.called)],
-    ["Atendimentos concluídos", numberFormatter.format(totals.completed)],
-    ["Tempo médio até a chamada", duration, seconds == null ? "Sem chamadas registradas." : "Da emissão da senha à chamada."],
+    ["ticket", "Senhas emitidas", number.format(totals.issued)],
+    ["megaphone", "Chamadas", number.format(totals.called)],
+    [
+      "check-circle",
+      "Atendimentos concluídos",
+      number.format(totals.completed),
+    ],
+    ["timer", "Tempo médio até a chamada", duration],
   ];
-  return `<div class="filter"><label for="filter">Fila</label><select id="filter" aria-describedby="report-period"><option value="">Todas as filas</option>${options(queues, filter)}</select>
-      <small id="report-period">Histórico completo da seleção.</small></div>
-    <div class="metrics">${metrics.map(([name, value, detail]) => `<div class="card"><span>${name}</span><strong>${value}</strong>${detail ? `<small>${detail}</small>` : ""}</div>`).join("")}</div>
-    <h2>Atendimentos concluídos por atendente</h2>${
-      staff.length
-        ? staff
-            .map(
-              (p) => `<div class="row"><span>${escapeHtml(p.agent)}</span>
-    <b>${numberFormatter.format(p.completed)}</b></div>`,
-            )
-            .join("")
-        : emptyState("Ainda não há atendimentos concluídos.")
-    }`;
+  const max = Math.max(1, ...staff.map((person) => person.completed));
+  return `<div class="report-filter"><label for="filter">Fila<select id="filter"><option value="">Todas as filas</option>${options(queues, filter)}</select></label><span>${icon("calendar-blank")}Histórico completo</span></div>
+    <div class="metrics">${metrics.map(([symbol, title, value]) => `<article class="metric">${tile(symbol)}<h2>${title}</h2><strong>${value}</strong></article>`).join("")}</div>
+    <section class="panel">${sectionHead("chart-bar", "Atendimentos concluídos por atendente")}
+    ${staff.map((p) => `<div class="performance"><span class="avatar">${initials(p.agent)}</span><div class="grow"><h3>${e(p.agent)}</h3><meter min="0" max="${max}" value="${p.completed}" aria-label="Atendimentos concluídos">${p.completed}</meter></div><strong>${number.format(p.completed)}</strong></div>`).join("") || empty("chart-bar", "Ainda não há atendimentos concluídos.", "A distribuição por atendente aparecerá após a primeira conclusão.")}</section>`;
 }
-
-export function management(queues, counters) {
-  const unusedQueues = queues.filter((queue) => queue.canDelete);
-  return `<div class="management"><section class="card"><h2>Criar fila</h2><form id="new-queue">
-    <label>Nome da fila<input name="name" minlength="2" maxlength="80" required></label>
-    <label>Prefixo da senha<input name="prefix" pattern="[A-Za-z0-9]{1,5}" aria-describedby="prefix-help" placeholder="Ex.: FILA2" required>
-      <small id="prefix-help">De 1 a 5 letras sem acento ou números.</small></label>
-    <button>Criar fila</button></form></section>
-    <section class="card"><h2>Renomear fila</h2><form id="rename">
-    <label>Fila<select name="queueId">${options(queues)}</select></label>
-    <label>Novo nome<input name="name" minlength="2" maxlength="80" required></label><button>Salvar nome</button></form></section>
-    <section class="card"><h2>Excluir fila</h2>
-    ${unusedQueues.length ? `<form id="delete-queue">
-    <label>Fila sem senhas emitidas<select name="queueId" required>${options(unusedQueues)}</select></label>
-    <button>Excluir fila</button></form>` : "<p>Nenhuma fila sem senhas emitidas disponível para exclusão.</p>"}</section>
-    <section class="card"><h2>Criar guichê</h2><form id="new-counter">
-    <label>Nome do guichê<input name="name" minlength="2" maxlength="80" required></label><button>Criar guichê</button></form></section>
-    <section class="card"><h2>Renomear guichê</h2>
-    ${counters.length ? `<form id="rename-counter">
-    <label>Guichê<select name="counterId" required>${options(counters)}</select></label>
-    <label>Novo nome<input name="name" minlength="2" maxlength="80" required></label>
-    <button>Salvar nome</button></form>` : "<p>Nenhum guichê cadastrado.</p>"}</section>
-    <section class="card"><h2>Excluir guichê</h2>
-    ${counters.length ? `<form id="delete-counter">
-    <label>Guichê<select name="counterId" required>${options(counters)}</select></label>
-    <button>Excluir guichê</button></form>` : "<p>Nenhum guichê cadastrado.</p>"}</section>
-    <section class="card"><h2>Cadastrar atendente</h2><form id="agent">
-    <label>Nome<input name="name" minlength="2" maxlength="80" required></label>
-    <label>E-mail<input name="email" type="email" required></label>
-    <label>Senha inicial<input name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
-    <button>Cadastrar atendente</button></form></section></div>`;
+const adminGroups = {
+  queues: ["Filas", "stack"],
+  counters: ["Guichês", "storefront"],
+  agents: ["Atendentes", "identification-badge"],
+};
+export function management(queues, counters, group) {
+  const nav = Object.entries(adminGroups)
+    .map(
+      ([key, [name, symbol]]) =>
+        `<button class="segment" type="button" data-group="${key}" aria-pressed="${group === key}">${icon(symbol)}${name}</button>`,
+    )
+    .join("");
+  const isQueue = group === "queues";
+  const items = isQueue ? queues : counters;
+  const entity = isQueue ? "fila" : "guichê";
+  const rows = items
+    .map((item) => {
+      const canDelete = !isQueue || item.canDelete;
+      const restriction = "A fila já emitiu senhas.";
+      return `<article class="item resource" data-search="${e([item.name, item.prefix, item.agent].filter(Boolean).join(" "))}">${tile(isQueue ? "stack" : "storefront")}<div class="grow"><h3>${e(item.name)}</h3>
+      <p>${isQueue ? `Prefixo ${e(item.prefix)} · ${item.waiting} em espera` : e(item.agent ?? "Sem atendente em atendimento")}</p></div>
+      ${!isQueue ? pill(item.status ? "Ocupado" : "Livre", item.status ? "" : "mint") : ""}
+      <div class="row-actions"><button class="icon-btn" data-editor="${isQueue ? "rename" : "rename-counter"}" data-id="${e(item.id)}" aria-label="Renomear ${e(item.name)}" title="Renomear ${entity}">${icon("pencil-simple")}</button>
+      <button class="icon-btn danger-text" data-editor="${isQueue ? "delete-queue" : "delete-counter"}" data-id="${e(item.id)}" aria-label="Excluir ${e(item.name)}" title="${canDelete ? "Excluir " + entity : restriction}" ${canDelete ? "" : "disabled"}>${icon("trash")}</button></div></article>`;
+    })
+    .join("");
+  const listing = `<section class="panel">${sectionHead(adminGroups[group][1], `${adminGroups[group][0]} ${isQueue ? "cadastradas" : "cadastrados"}`, `<button data-editor="${isQueue ? "new-queue" : "new-counter"}">${icon("plus")}${isQueue ? "Criar fila" : "Criar guichê"}</button>`)}
+    ${items.length ? `<label class="search-box">${icon("magnifying-glass")}<input id="resource-search" type="search" aria-label="Buscar ${adminGroups[group][0].toLowerCase()}" placeholder="Buscar ${adminGroups[group][0].toLowerCase()}"></label><p id="no-matches" class="empty" role="status" hidden>Nenhum resultado para esta busca.</p>` : ""}
+    ${rows || empty(adminGroups[group][1], `Nenhum${isQueue ? "a fila cadastrada" : " guichê cadastrado"}.`)}</section>`;
+  return `<div class="segments" role="group" aria-label="Áreas da gestão">${nav}</div>${
+    group === "agents"
+      ? `<section class="panel form-panel">${sectionHead("user-plus", "Cadastrar atendente")}<p class="subtext">Crie uma conta com acesso ao guichê e aos relatórios.</p>
+    <form id="agent"><label>Nome<input name="name" autocomplete="off" minlength="2" maxlength="80" required></label><label>E-mail<input name="email" type="email" maxlength="254" required></label>${passwordField("Senha inicial", "password")}<div class="form-footer"><button type="submit">${icon("user-plus")}Cadastrar atendente</button></div></form></section>`
+      : listing
+  }`;
 }
-
+export function editorForm(action, item) {
+  const removing = action.startsWith("delete");
+  const creating = action.startsWith("new");
+  const isQueue = ["new-queue", "rename", "delete-queue"].includes(action);
+  const entity = isQueue ? "fila" : "guichê";
+  const title = `${removing ? "Excluir" : creating ? "Criar" : "Renomear"} ${entity}`;
+  return `<div class="dialog-head">${tile(removing ? "trash" : creating ? "plus" : "pencil-simple")}<button type="button" class="icon-btn" data-close aria-label="Fechar">${icon("x")}</button></div>
+    <h2 id="dialog-title">${title}</h2><form id="${action}">
+    ${item ? `<input type="hidden" name="${isQueue ? "queueId" : "counterId"}" value="${e(item.id)}">` : ""}
+    ${removing ? `<p>Deseja excluir <strong>${e(item.name)}</strong>? ${isQueue ? "Esta fila deixará de aceitar senhas." : "Este guichê deixará de estar disponível para chamadas."}</p>` : `<label>${creating ? (isQueue ? "Nome da fila" : "Nome do guichê") : "Novo nome"}<input name="name" autocomplete="off" value="${e(item?.name ?? "")}" minlength="2" maxlength="80" required></label>`}
+    ${action === "new-queue" ? '<label>Prefixo da senha<input name="prefix" pattern="[A-Za-z0-9]{1,5}" maxlength="5" placeholder="Ex.: GER" required><small>De 1 a 5 letras sem acento ou números.</small></label>' : ""}
+    <p class="inline-error" role="alert" hidden></p><div class="form-footer"><button type="button" class="secondary" data-close ${removing ? "autofocus" : ""}>Cancelar</button><button class="${removing ? "destructive" : ""}" type="submit">${creating || removing ? title : "Salvar nome"}</button></div></form>`;
+}
 export function profile(user) {
-  return `<section class="card filter"><h2>Dados da conta</h2><form id="profile"><label>Nome
-    <input name="name" value="${escapeHtml(user.name)}" required minlength="2" maxlength="80"></label>
-    <p>${escapeHtml(user.email)} · ${roleLabels.get(user.role) ?? "Perfil desconhecido"}</p><button>Salvar alterações</button></form></section>`;
+  const permissions = {
+    customer: "Você pode retirar senhas e acompanhar suas chamadas.",
+    agent:
+      "Você pode chamar senhas, concluir atendimentos e consultar relatórios.",
+    manager:
+      "Você pode gerenciar filas, guichês e atendentes, realizar chamadas e consultar relatórios.",
+  };
+  return `<div class="profile-layout"><section class="profile-card"><div class="profile-cover"></div><div class="profile-body"><span class="avatar large">${initials(user.name)}</span><h2>${e(user.name)}</h2><p>${e(user.email)}</p>${pill(roles[user.role])}<div class="access"><h3>${icon("shield-check")}Seu acesso</h3><p>${permissions[user.role]}</p></div></div></section>
+    <section class="panel form-panel">${sectionHead("identification-card", "Dados da conta")}<form id="profile"><label>Nome de exibição<input name="name" autocomplete="name" value="${e(user.name)}" minlength="2" maxlength="80" required><small>Usado para identificar você nos atendimentos.</small></label>
+    <label>E-mail de acesso<input type="email" value="${e(user.email)}" readonly><small>O e-mail é o identificador de login da conta.</small></label>
+    <div class="form-footer"><button type="submit" disabled>${icon("check")}Salvar alterações</button></div></form></section></div>`;
 }
