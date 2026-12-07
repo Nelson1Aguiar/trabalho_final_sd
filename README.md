@@ -1,132 +1,132 @@
-# Queue Desk · Distributed queue management
+# Queue Desk · Gestão distribuída de filas
 
-Customers take a ticket, track their place in line and receive a private notice when an agent calls them. Agents serve customers at counters. Managers can also create queues, register agents and review wait times and completed visits.
+Clientes retiram senhas, acompanham sua posição na fila e recebem um aviso privado quando são chamados. Atendentes realizam atendimentos em guichês. Gestores também podem criar filas, cadastrar atendentes e consultar tempos de espera e atendimentos concluídos.
 
-## Run locally
+## Executar localmente
 
-From a clean checkout with Docker and Compose 2.24 or newer:
+Em uma cópia limpa do repositório, com Docker e Compose 2.24 ou posterior:
 
 ```sh
 docker compose up --build -d
 ```
 
-Open [Queue Desk](http://localhost:8080) and use **Criar conta** for a customer account. The example manager is `manager@queue.local` with password `Manager-local-2026`. A fresh installation creates the **Atendimento geral** queue and **Guichê 01**. Compose publishes the frontend on loopback. The browser sends requests to each service on its own origin. Named volumes preserve PostgreSQL and RabbitMQ data.
+Abra o [Queue Desk](http://localhost:8080) e use **Criar conta** para cadastrar um cliente. O gestor de exemplo é `manager@queue.local`, com senha `Manager-local-2026`. Uma instalação nova cria a fila **Atendimento geral** e o **Guichê 01**. O Compose publica o frontend na interface local. O navegador envia requisições diretamente à origem de cada serviço. Volumes nomeados preservam os dados do PostgreSQL e do RabbitMQ.
 
-The service schemas initialize empty databases. To try this baseline alongside an older deployment, choose a separate Compose project and a free port. Existing PostgreSQL volumes require the schema version they were created with.
+Os esquemas dos serviços inicializam bancos vazios. Para experimentar esta versão junto a uma instalação anterior, escolha um projeto Compose separado e uma porta livre. Volumes existentes do PostgreSQL exigem a versão do esquema com a qual foram criados.
 
-### Configuration by service
+### Configuração por serviço
 
-Each executable .NET project includes a tracked `appsettings.json` with working **local examples**. A fresh checkout runs with these files.
+Cada projeto .NET executável inclui um `appsettings.json` versionado com **exemplos locais** funcionais. Uma cópia nova do repositório funciona com esses arquivos.
 
-Four services expose REST endpoints and own business databases. Each service writes logs to its own PostgreSQL database. The notification worker and its Socket.IO transport share the notifications database.
+Quatro serviços expõem endpoints REST e possuem bancos de dados de negócio. Cada serviço grava logs em seu próprio banco PostgreSQL. O worker de notificações e seu transporte Socket.IO compartilham o banco de notificações.
 
-| Component and example | PostgreSQL database | Other settings | Private JSON filename |
+| Componente e exemplo | Banco PostgreSQL | Outras configurações | Nome do JSON privado |
 | --- | --- | --- | --- |
-| [Users](Services/Users/appsettings.json) | `users` | JWT signing key and initial manager account | `users.json` |
-| [Queues](Services/Queues/appsettings.json) | `queues` | RabbitMQ, JWT verification and REST/gRPC listen ports | `queues.json` |
-| [Visits](Services/Visits/appsettings.json) | `visits` | RabbitMQ, JWT verification and the Queues gRPC address | `visits.json` |
-| [Reports](Services/Reports/appsettings.json) | `reports` | RabbitMQ and JWT verification | `reports.json` |
-| [Notifications worker](Services/Notifications/appsettings.json) | `notifications` | RabbitMQ | `notifications.json` |
-| [Notifications Socket.IO adapter](Services/Notifications/SocketIO/settings.json) | `notifications` | RabbitMQ and JWT verification | `notification-sockets.json` |
-| Frontend | — | Public service origins in `/config/endpoints.json`, generated at container startup | — |
+| [Users](Services/Users/appsettings.json) | `users` | Chave de assinatura JWT e conta inicial do gestor | `users.json` |
+| [Queues](Services/Queues/appsettings.json) | `queues` | RabbitMQ, verificação JWT e portas REST/gRPC | `queues.json` |
+| [Visits](Services/Visits/appsettings.json) | `visits` | RabbitMQ, verificação JWT e endereço gRPC de Queues | `visits.json` |
+| [Reports](Services/Reports/appsettings.json) | `reports` | RabbitMQ e verificação JWT | `reports.json` |
+| [Worker de notificações](Services/Notifications/appsettings.json) | `notifications` | RabbitMQ | `notifications.json` |
+| [Adaptador Socket.IO de notificações](Services/Notifications/SocketIO/settings.json) | `notifications` | RabbitMQ e verificação JWT | `notification-sockets.json` |
+| Frontend | — | Origens públicas dos serviços em `/config/endpoints.json`, gerado na inicialização do contêiner | — |
 
-To point a service at your PostgreSQL server, fill in `Host`, `Port`, `Database`, `Username` and `Password` under `Postgres` in that service's private JSON. The local Compose example uses one PostgreSQL server at `postgres:5432` and creates the five databases listed above. [Local database initialization](infra/postgres/databases.sql)
+Para conectar um serviço ao PostgreSQL, preencha `Host`, `Port`, `Database`, `Username` e `Password` em `Postgres` no JSON privado do serviço. O exemplo local do Compose usa um servidor PostgreSQL em `postgres:5432` e cria os cinco bancos listados acima. [Inicialização dos bancos locais](infra/postgres/databases.sql)
 
-For deployment, copy the examples to the private filenames in the table and set the real values there. The optional Compose override mounts those files read-only at runtime. It reads them from `.local/runtime-settings` by default. Set the Compose variable `SETTINGS_DIR` to use another directory on the host. [Compose override](compose.settings.yaml)
+Para implantação, copie os exemplos para os nomes de arquivos privados da tabela e configure os valores reais. O arquivo complementar opcional do Compose monta esses arquivos somente para leitura durante a execução. Por padrão, ele os lê de `.local/runtime-settings`. Configure a variável `SETTINGS_DIR` do Compose para usar outro diretório no host. [Configuração complementar do Compose](compose.settings.yaml)
 
 ```sh
 docker compose -f compose.yaml -f compose.settings.yaml up --build -d
 ```
 
-The `.env` files serve Docker Compose and its infrastructure containers.
+Os arquivos `.env` são usados pelo Docker Compose e seus contêineres de infraestrutura.
 
-| Optional file | Reader | Purpose |
+| Arquivo opcional | Usado por | Finalidade |
 | --- | --- | --- |
-| `.env` | Docker Compose | Selects the published ports, Compose files and settings directory |
-| `infra/postgres/.env` | PostgreSQL container | Initializes the server account and supplies the five service passwords (`USERS_DB_PASSWORD` through `NOTIFICATIONS_DB_PASSWORD`) |
-| `infra/rabbitmq/.env` | RabbitMQ container | Initializes the broker account with `RABBITMQ_DEFAULT_USER` and `RABBITMQ_DEFAULT_PASS` |
+| `.env` | Docker Compose | Define as portas publicadas, arquivos Compose e diretório de configurações |
+| `infra/postgres/.env` | Contêiner PostgreSQL | Inicializa a conta do servidor e fornece as cinco senhas dos serviços (`USERS_DB_PASSWORD` até `NOTIFICATIONS_DB_PASSWORD`) |
+| `infra/rabbitmq/.env` | Contêiner RabbitMQ | Inicializa a conta do broker com `RABBITMQ_DEFAULT_USER` e `RABBITMQ_DEFAULT_PASS` |
 
-The PostgreSQL and RabbitMQ containers use their respective `.env.example` values by default. When you provision different credentials, give each client service a matching account in its private JSON. Rotate existing accounts on the server when reusing a persistent volume.
+Os contêineres PostgreSQL e RabbitMQ usam, por padrão, os valores dos respectivos arquivos `.env.example`. Ao configurar outras credenciais, informe uma conta correspondente no JSON privado de cada serviço cliente. Ao reutilizar um volume persistente, atualize as credenciais das contas existentes no servidor.
 
-Users signs tokens with HS256. Queues, Visits, Reports and the Socket.IO adapter must have the same `Jwt.SigningKey` to verify them. Use a private key value of at least 32 bytes for a shared deployment. The initial manager password in `Users` must be 8 to 128 characters. Replace example credentials before publishing.
+Users assina tokens com HS256. Queues, Visits, Reports e o adaptador Socket.IO devem ter a mesma `Jwt.SigningKey` para verificá-los. Use uma chave privada de pelo menos 32 bytes em uma implantação compartilhada. A senha inicial do gestor em `Users` deve ter de 8 a 128 caracteres. Substitua as credenciais de exemplo antes da publicação.
 
-### Builds behind a TLS inspection proxy
+### Builds atrás de um proxy de inspeção TLS
 
-Export the trusted public CA certificate in PEM format to `.local/ca.crt` and use the Compose override. The builds use this certificate to verify package downloads.
+Exporte o certificado público da autoridade certificadora confiável em formato PEM para `.local/ca.crt` e use a configuração complementar do Compose. Os builds usam esse certificado para verificar os downloads de pacotes.
 
 ```powershell
 docker compose -f compose.yaml -f compose.ca.yaml up --build -d
 ```
 
-## Try the queue workflow
+## Experimentar o fluxo de atendimento
 
-1. Sign in as a manager and open **Gestão**. Create a counter and a queue, or use the defaults.
-2. In separate browser sessions, register two customers and take one ticket each from **Minhas senhas**.
-3. In the manager session, open **Guichê**, select the queue and counter, then choose **Chamar próxima senha**.
-4. The first customer sees the assigned counter. The second receives a notice and moves to the front of the queue.
-5. Choose **Concluir atendimento**. Open **Relatórios** and select the queue to see its totals once the reporting service processes the event.
+1. Entre como gestor e abra **Gestão**. Crie um guichê e uma fila ou use os padrões.
+2. Em sessões separadas do navegador, cadastre dois clientes e retire uma senha para cada um em **Minhas senhas**.
+3. Na sessão do gestor, abra **Guichê**, selecione a fila e o guichê e escolha **Chamar próxima senha**.
+4. O primeiro cliente vê o guichê designado. O segundo recebe um aviso e passa para o início da fila.
+5. Escolha **Concluir atendimento**. Abra **Relatórios** e selecione a fila para ver seus totais após o serviço de relatórios processar o evento.
 
-## Architecture
+## Arquitetura
 
-[Platform.sln](Platform.sln) contains the .NET projects under [Services](Services/). Each deployable component has its own Dockerfile.
+[Platform.sln](Platform.sln) contém os projetos .NET em [Services](Services/). Cada componente implantável possui seu próprio Dockerfile.
 
-| Component | Responsibility |
+| Componente | Responsabilidade |
 | --- | --- |
-| [Users](Services/Users/) | Registers users, verifies password hashes with ASP.NET Core Identity, manages profiles and signs JWTs with role claims. |
-| [Queues](Services/Queues/) | Issues tickets, tracks positions and reserves the next ticket over [gRPC](Services/Contracts/queues.proto). |
-| [Visits](Services/Visits/) | Manages counters, calls, completions and history. Requests ticket reservations from Queues. |
-| [Reports](Services/Reports/) | Consumes queue and visit events, stores reporting data and serves metrics over REST. |
-| [Notifications](Services/Notifications/) | The C# worker consumes domain events and prepares private messages. Its Node.js transport runs the official Socket.IO server and delivers the messages to authenticated rooms. |
-| [Frontend](frontend/) | An unprivileged Nginx container serves the browser application. The browser loads public service addresses from the static host and connects to each destination directly. |
+| [Users](Services/Users/) | Cadastra usuários, verifica hashes de senhas com ASP.NET Core Identity, gerencia perfis e assina JWTs com permissões por função. |
+| [Queues](Services/Queues/) | Emite senhas, acompanha posições e reserva a próxima senha por [gRPC](Services/Contracts/queues.proto). |
+| [Visits](Services/Visits/) | Gerencia guichês, chamadas, conclusões e histórico. Solicita reservas de senhas a Queues. |
+| [Reports](Services/Reports/) | Consome eventos de filas e atendimentos, armazena dados para relatórios e disponibiliza métricas por REST. |
+| [Notifications](Services/Notifications/) | O worker em C# consome eventos de domínio e prepara mensagens privadas. O transporte em Node.js executa o servidor oficial Socket.IO e entrega as mensagens a salas autenticadas. |
+| [Frontend](frontend/) | Um contêiner Nginx sem privilégios serve a aplicação. O navegador carrega os endereços públicos dos serviços e se conecta diretamente a cada destino. |
 
 ```mermaid
 flowchart LR
-  Browser[Frontend in the browser]
-  Static[Nginx] -->|HTML, JS and public configuration| Browser
+  Browser[Frontend no navegador]
+  Static[Nginx] -->|HTML, JS e configuração pública| Browser
   Browser -->|HTTP/REST| U[Users]
   Browser -->|HTTP/REST| Q[Queues]
   Browser -->|HTTP/REST| V[Visits]
   Browser -->|HTTP/REST| R[Reports]
-  V -->|gRPC reservation| Q
-  Q -->|AMQP ticket events| MQ[RabbitMQ]
-  V -->|AMQP visit events| MQ
+  V -->|Reserva gRPC| Q
+  Q -->|Eventos de senha AMQP| MQ[RabbitMQ]
+  V -->|Eventos de atendimento AMQP| MQ
   MQ -->|AMQP| R
   subgraph Notifications
-    N[C# notification worker]
-    S[Socket.IO transport]
+    N[Worker de notificações em C#]
+    S[Transporte Socket.IO]
   end
-  MQ -->|AMQP domain events| N
-  N -->|AMQP prepared notices| MQ
-  MQ -->|AMQP per-replica subscription| S
-  S <-->|Socket.IO over WebSocket| Browser
+  MQ -->|Eventos de domínio AMQP| N
+  N -->|Avisos preparados AMQP| MQ
+  MQ -->|Assinatura AMQP por réplica| S
+  S <-->|Socket.IO sobre WebSocket| Browser
   U -->|SQL| DU[(PostgreSQL users)]
   Q -->|SQL| DQ[(PostgreSQL queues)]
   V -->|SQL| DV[(PostgreSQL visits)]
   R -->|SQL| DR[(PostgreSQL reports)]
-  N -->|SQL logs| DN[(PostgreSQL notifications)]
-  S -->|SQL logs| DN
+  N -->|Logs SQL| DN[(PostgreSQL notifications)]
+  S -->|Logs SQL| DN
 ```
 
-### Concurrency and recovery
+### Concorrência e recuperação
 
-- Issuing and reserving tickets lock the same queue row. Separate queues can progress independently. A partial unique index limits each customer to one waiting ticket per queue.
-- Partial unique indexes limit each counter and agent to one pending or open visit. Completing a visit releases both in one transaction.
-- Visits persists an operation ID before requesting a reservation. Queues records the result, including an empty queue. The recovery worker can retry the same ID after an interrupted call.
-- Queues and Visits write events to their outboxes in the same transaction as the business change. Publishers archive the outbox rows after broker confirmation. Reports deduplicates deliveries by event ID.
-- Connected customers receive private notices. A queue update or reconnection prompts the browser to fetch current positions and visits over REST.
-- Each stateful service owns a database in PostgreSQL. Report and notification replicas share their respective durable queues. Each Socket.IO adapter has its own subscription to the notices exchange, so every replica can reach its local sockets. Local Compose runs one PostgreSQL instance and one RabbitMQ instance.
+- A emissão e a reserva de senhas bloqueiam a mesma linha da fila. Filas diferentes avançam independentemente. Um índice único parcial limita cada cliente a uma senha em espera por fila.
+- Índices únicos parciais limitam cada guichê e atendente a um atendimento pendente ou aberto. A conclusão libera ambos em uma transação.
+- Visits persiste um identificador de operação antes de solicitar uma reserva. Queues registra o resultado, inclusive quando a fila está vazia. O worker de recuperação pode tentar novamente com o mesmo identificador após uma chamada interrompida.
+- Queues e Visits gravam eventos em suas outboxes na mesma transação da alteração de negócio. Os publicadores arquivam os registros da outbox após a confirmação do broker. Reports elimina entregas duplicadas pelo identificador do evento.
+- Clientes conectados recebem avisos privados. Uma atualização da fila ou reconexão leva o navegador a consultar posições e atendimentos atuais por REST.
+- Cada serviço com estado possui um banco PostgreSQL. As réplicas de relatórios e notificações compartilham suas respectivas filas duráveis. Cada adaptador Socket.IO possui uma assinatura própria da exchange de avisos, permitindo que cada réplica alcance suas conexões locais. O Compose local executa uma instância PostgreSQL e uma RabbitMQ.
 
-The local stack uses fixed HTTP ports. The notification worker can be replicated locally with `docker compose up -d --scale notifications=2`.
+O ambiente local usa portas HTTP fixas. O worker de notificações pode ser replicado localmente com `docker compose up -d --scale notifications=2`.
 
-## Stored records and messaging
+## Registros armazenados e mensageria
 
-Every application table uses PostgreSQL `timestamptz` columns named `created_at`, `updated_at` and `deleted_at`. The database sets both initial timestamps, keeps `created_at` fixed and refreshes `updated_at` on each update. A row-level `DELETE` sets `deleted_at`. Active queries and work queues exclude archived rows. Operation IDs and event IDs remain reserved after archival so that retries cannot repeat a call or count an event twice.
+Todas as tabelas da aplicação usam colunas PostgreSQL `timestamptz` chamadas `created_at`, `updated_at` e `deleted_at`. O banco define os dois horários iniciais, mantém `created_at` fixo e atualiza `updated_at` a cada alteração. Um `DELETE` de linha preenche `deleted_at`. Consultas ativas e filas de trabalho excluem registros arquivados. Identificadores de operações e eventos permanecem reservados após o arquivamento para impedir chamadas repetidas ou contagem duplicada de eventos.
 
-RabbitMQ routes `ticket.issued`, `ticket.called`, `visit.started` and `visit.completed` through the `platform.events` topic exchange to the durable `notifications` and `reports` queues. The notification worker publishes private notices through the `platform.notices` fanout exchange. Each Socket.IO adapter binds an exclusive subscription to that exchange.
+O RabbitMQ encaminha `ticket.issued`, `ticket.called`, `visit.started` e `visit.completed` pela exchange de tópico `platform.events` para as filas duráveis `notifications` e `reports`. O worker de notificações publica avisos privados pela exchange fanout `platform.notices`. Cada adaptador Socket.IO associa uma assinatura exclusiva a essa exchange.
 
-## Public addresses
+## Endereços públicos
 
-| Destination | Compose default | Compose port setting | Frontend container variable |
+| Destino | Padrão do Compose | Configuração de porta do Compose | Variável do contêiner frontend |
 | --- | --- | --- | --- |
 | Frontend | http://localhost:8080 | PORT | — |
 | Users | http://localhost:8081 | USERS_PORT | USERS_URL |
@@ -135,39 +135,39 @@ RabbitMQ routes `ticket.issued`, `ticket.called`, `visit.started` and `visit.com
 | Reports | http://localhost:8084 | REPORTS_PORT | REPORTS_URL |
 | Notifications (Socket.IO) | http://localhost:8085 | SOCKETS_PORT | SOCKETS_URL |
 
-Compose sets the frontend variables and the allowed browser origins from the published ports. On Railway, give each public service an HTTPS domain targeting container port 8080. Set the five frontend variables to their respective public origins (scheme and host, without a trailing slash). Set `FrontendOrigins` on each REST API and the Socket.IO adapter to the public frontend origin. Multiple origins are comma-separated. The Queues gRPC listener on container port 8081, PostgreSQL, and AMQP use the private network.
+O Compose define as variáveis do frontend e as origens permitidas do navegador a partir das portas publicadas. No Railway, atribua a cada serviço público um domínio HTTPS direcionado à porta 8080 do contêiner. Configure as cinco variáveis do frontend com suas respectivas origens públicas, incluindo protocolo e host, sem barra final. Configure `FrontendOrigins` em cada API REST e no adaptador Socket.IO com a origem pública do frontend. Separe múltiplas origens por vírgulas. O listener gRPC de Queues na porta 8081 do contêiner, o PostgreSQL e o AMQP usam a rede privada.
 
-Open the [deployed frontend](https://vez-frontend-production.up.railway.app). Its [public configuration](https://vez-frontend-production.up.railway.app/config/endpoints.json) lists the current addresses.
+Abra o [frontend publicado](https://vez-frontend-production.up.railway.app). Sua [configuração pública](https://vez-frontend-production.up.railway.app/config/endpoints.json) lista os endereços atuais.
 
 ## REST API
 
-Requests and responses use JSON. Login returns `token` and `user`. Send `Authorization: Bearer <token>` on protected routes.
+Requisições e respostas usam JSON. O login retorna `token` e `user`. Envie `Authorization: Bearer <token>` nas rotas protegidas.
 
-| Method and route | Purpose |
+| Método e rota | Finalidade |
 | --- | --- |
-| `POST /api/users`, `POST /api/users/login` | Register a customer or sign in |
-| `GET /api/users/me`, `PUT /api/users/me` | Read the current profile or change the name and renew the session |
-| `POST /api/users/agents` | Register an agent as a manager |
-| `GET /api/queues`, `POST /api/queues`, `PUT /api/queues/{id}` | List, create or rename queues |
-| `DELETE /api/queues/{id}` | Archive an unused queue as a manager |
-| `POST /api/queues/{id}/tickets`, `GET /api/queues/my-tickets` | Take a ticket or check ticket positions and counters |
-| `GET /api/queues/{id}/waiting` | List up to 100 waiting customers in order |
-| `GET /api/visits/counters`, `POST /api/visits/counters` | List counters and their occupancy or create a counter |
-| `PUT /api/visits/counters/{id}`, `DELETE /api/visits/counters/{id}` | Rename or archive a counter as a manager |
-| `POST /api/visits/calls` | Call the next ticket using `queueId`, `counterId` and a UUID in `operationId`. Reuse that UUID when retrying a call |
-| `POST /api/visits/{id}/complete` | Complete the authenticated agent’s visit |
-| `GET /api/visits` | Read recent visits. Customers see their own history |
-| `GET /api/reports?queueId={id}` | Read staff metrics, optionally filtered by queue |
+| `POST /api/users`, `POST /api/users/login` | Cadastrar cliente ou entrar |
+| `GET /api/users/me`, `PUT /api/users/me` | Consultar o perfil atual ou alterar o nome e renovar a sessão |
+| `POST /api/users/agents` | Cadastrar atendente como gestor |
+| `GET /api/queues`, `POST /api/queues`, `PUT /api/queues/{id}` | Listar, criar ou renomear filas |
+| `DELETE /api/queues/{id}` | Arquivar uma fila sem uso como gestor |
+| `POST /api/queues/{id}/tickets`, `GET /api/queues/my-tickets` | Retirar senha ou consultar posições e guichês |
+| `GET /api/queues/{id}/waiting` | Listar até 100 clientes em espera na ordem da fila |
+| `GET /api/visits/counters`, `POST /api/visits/counters` | Listar guichês e sua ocupação ou criar um guichê |
+| `PUT /api/visits/counters/{id}`, `DELETE /api/visits/counters/{id}` | Renomear ou arquivar um guichê como gestor |
+| `POST /api/visits/calls` | Chamar a próxima senha usando `queueId`, `counterId` e um UUID em `operationId`. Reutilize o UUID ao tentar novamente |
+| `POST /api/visits/{id}/complete` | Concluir o atendimento do atendente autenticado |
+| `GET /api/visits` | Consultar atendimentos recentes. Clientes veem o próprio histórico |
+| `GET /api/reports?queueId={id}` | Consultar métricas da equipe, com filtro opcional por fila |
 
-## Verification
+## Verificação
 
-Build with a .NET SDK that supports .NET 8.
+Compile com um .NET SDK compatível com .NET 8.
 
 ```powershell
 dotnet build Platform.sln -c Release
 ```
 
-The integration test reads the published frontend configuration, checks browser preflights on all four REST origins and connects real Socket.IO clients directly to Notifications. It creates randomly suffixed accounts, a queue, counters and visits. Run it against a test or demo instance using Node.js 22.
+O teste de integração lê a configuração publicada do frontend, verifica as requisições preflight do navegador nas quatro origens REST e conecta clientes Socket.IO reais diretamente a Notifications. Ele cria contas com sufixos aleatórios, uma fila, guichês e atendimentos. Execute-o em uma instância de teste ou demonstração usando Node.js 22.
 
 ```powershell
 cd frontend
@@ -175,9 +175,9 @@ npm ci
 npm run test:e2e
 ```
 
-The test defaults to port 8080 and the example manager account. Set `BASE_URL`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` to target another installation.
+O teste usa por padrão a porta 8080 e a conta de gestor de exemplo. Configure `BASE_URL`, `ADMIN_EMAIL` e `ADMIN_PASSWORD` para apontar para outra instalação.
 
-From the repository root, run the database lifecycle checks against the test stack. Each database rolls back its test records.
+Na raiz do repositório, execute as verificações do ciclo de vida dos registros no ambiente de teste. Cada banco reverte seus registros de teste.
 
 ```powershell
 Get-Content -Raw infra/postgres/tests/record-lifecycle.sql | docker compose exec -T postgres psql -X -U platform -d postgres
