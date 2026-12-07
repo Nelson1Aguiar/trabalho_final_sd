@@ -37,6 +37,25 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --global @railway/cli
+      - name: Prepare Dockerfiles for Railway
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          # Railway does not support the optional CA secret mount used by local Compose builds.
+          pattern = re.compile(
+              r"^RUN --mount=type=secret,id=local_ca,[^\n]*\\\n"
+              r"[ \t]+if [^\n]+; fi \\\n"
+              r"[ \t]+&& ",
+              re.MULTILINE,
+          )
+          for dockerfile in Path('.').rglob('Dockerfile'):
+              original = dockerfile.read_text()
+              updated = pattern.sub('RUN ', original)
+              if updated != original:
+                  dockerfile.write_text(updated)
+          PY
       - name: Upload and build on Railway
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
