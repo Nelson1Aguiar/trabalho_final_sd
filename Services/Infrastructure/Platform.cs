@@ -63,7 +63,11 @@ public static class Platform
 
     public static async Task InitializeApi(this WebApplication app, bool useOutbox = false)
     {
-        await using var db = await app.Services.GetRequiredService<NpgsqlDataSource>().OpenConnectionAsync();
+        var dataSource = app.Services.GetRequiredService<NpgsqlDataSource>();
+        if (app.Configuration["Postgres:MaintenanceDatabase"] is { Length: > 0 } maintenanceDatabase)
+            await EnsureDatabaseExists(dataSource.ConnectionString, maintenanceDatabase);
+
+        await using var db = await dataSource.OpenConnectionAsync();
         await using var tx = await db.BeginTransactionAsync();
         await db.ExecuteAsync("select pg_advisory_xact_lock(9017)", transaction: tx);
         var sql = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "schema.sql"));
@@ -74,6 +78,24 @@ public static class Platform
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapGet("/health", () => Results.Ok());
+    }
+
+    private static async Task EnsureDatabaseExists(string connectionString, string maintenanceDatabase)
+    {
+        var connection = new NpgsqlConnectionStringBuilder(connectionString);
+        var database = connection.Database!;
+        connection.Database = maintenanceDatabase;
+        connection.Pooling = false;
+        await using var db = new NpgsqlConnection(connection.ConnectionString);
+        await db.OpenAsync();
+        await db.ExecuteAsync("select pg_advisory_lock(9018)");
+        var exists = await db.ExecuteScalarAsync<bool>(
+            "select exists (select 1 from pg_database where datname = @database)", new { database });
+        if (!exists)
+        {
+            using var commandBuilder = new NpgsqlCommandBuilder();
+            await db.ExecuteAsync($"create database {commandBuilder.QuoteIdentifier(database)}");
+        }
     }
 
     public static Guid UserId(this ClaimsPrincipal user) => Guid.Parse(user.FindFirstValue("sub")!);
