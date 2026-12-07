@@ -1,0 +1,54 @@
+name: Deploy Vez to Railway
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vez-railway-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - service: vez-users
+          - service: vez-queues
+          - service: vez-visits
+          - service: vez-reports
+          - service: vez-notifications
+          - service: vez-sockets
+            context: Services/Notifications/SocketIO
+          - service: vez-frontend
+            context: frontend
+          - service: vez-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global @railway/cli
+      - name: Upload and build on Railway
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_SERVICE: ${{ matrix.service }}
+          BUILD_CONTEXT: ${{ matrix.context }}
+        run: |
+          if [[ -z "$RAILWAY_TOKEN" ]]; then
+            echo "::error::Configure the RAILWAY_TOKEN repository secret before deploying."
+            exit 1
+          fi
+          if [[ -n "$BUILD_CONTEXT" ]]; then
+            railway up "$BUILD_CONTEXT" --path-as-root --ci --service "$RAILWAY_SERVICE"
+          else
+            railway up --ci --service "$RAILWAY_SERVICE"
+          fi
