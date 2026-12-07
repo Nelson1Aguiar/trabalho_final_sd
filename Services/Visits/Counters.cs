@@ -4,7 +4,7 @@ using Npgsql;
 
 namespace Visits;
 
-public record CreateCounterRequest(string Name);
+public record CounterNameRequest(string Name);
 public record Counter(Guid Id, string Name, string? Agent, string? Code, string? Status);
 
 public sealed class Counters(NpgsqlDataSource dataSource)
@@ -20,7 +20,31 @@ public sealed class Counters(NpgsqlDataSource dataSource)
             """);
     }
 
-    public async Task<IResult> Create(CreateCounterRequest request)
+    public async Task<IResult> Rename(Guid id, CounterNameRequest request)
+    {
+        if (!Platform.IsValidName(request.Name)) return Results.BadRequest(new { code = "invalid_name" });
+        await using var db = await dataSource.OpenConnectionAsync();
+        try
+        {
+            var changed = await db.ExecuteAsync(
+                "update counters set name = @name where id = @id and deleted_at is null", new { id, name = request.Name.Trim() });
+            return changed == 0 ? Results.NotFound(new { code = "counter_not_found" }) : Results.NoContent();
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation && ex.ConstraintName == "active_counter_name")
+        {
+            return Results.Conflict(new { code = "counter_name_taken" });
+        }
+    }
+
+    public async Task<IResult> Delete(Guid id)
+    {
+        await using var db = await dataSource.OpenConnectionAsync();
+        var changed = await db.ExecuteAsync(
+            "update counters set deleted_at = statement_timestamp() where id = @id and deleted_at is null", new { id });
+        return changed == 0 ? Results.NotFound(new { code = "counter_not_found" }) : Results.NoContent();
+    }
+
+    public async Task<IResult> Create(CounterNameRequest request)
     {
         if (!Platform.IsValidName(request.Name)) return Results.BadRequest(new { code = "invalid_name", error = "The name must be between 2 and 80 characters." });
         await using var db = await dataSource.OpenConnectionAsync();

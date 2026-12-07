@@ -15,6 +15,7 @@ let revision = 0;
 let lastMarkup = "";
 let refreshTimer;
 const receivedNotices = new Set();
+const invalidPrefixMessage = "Use de 1 a 5 letras sem acento ou números no prefixo.";
 const errorMessages = new Map([
   ["invalid_registration", "Informe o nome, um e-mail válido e uma senha de 8 a 128 caracteres."],
   ["email_taken", "Já existe uma conta com este e-mail."],
@@ -25,8 +26,10 @@ const errorMessages = new Map([
   ["call_already_active", "O guichê ou atendente já tem um atendimento em andamento."],
   ["queue_empty", "A fila está vazia."],
   ["queue_not_found", "Fila não encontrada."],
+  ["queue_has_tickets", "Esta fila já teve uma senha emitida e não pode ser excluída."],
   ["visit_not_open", "O atendimento ainda não foi iniciado."],
-  ["invalid_queue", "Informe um nome e um prefixo de 1 a 5 letras."],
+  ["invalid_prefix", invalidPrefixMessage],
+  ["invalid_queue", "Confira o nome e o prefixo da fila."],
   ["prefix_taken", "Este prefixo já está em uso."],
   [400, "Confira os dados informados e tente novamente."],
   [403, "Você não tem permissão para realizar esta ação."],
@@ -151,8 +154,8 @@ async function refresh() {
       api("visits"),
     ]);
     if (requestRevision !== revision) return;
-    queueId ??= queues[0]?.id;
-    counterId ??= counters[0]?.id;
+    if (!queues.some((queue) => queue.id === queueId)) queueId = queues[0]?.id;
+    if (!counters.some((counter) => counter.id === counterId)) counterId = counters[0]?.id;
     const waitingList = queueId ? await api(`queues/${queueId}/waiting`) : [];
     if (requestRevision !== revision) return;
     html = serviceDesk(queues, counters, queueId, counterId, waitingList, history, user.id);
@@ -163,7 +166,8 @@ async function refresh() {
     ]);
     html = reports(queues, filter, report);
   } else if (tab === "management") {
-    html = management(await api("queues"));
+    const [queues, counters] = await Promise.all([api("queues"), api("visits/counters")]);
+    html = management(queues, counters);
   } else {
     html = profile(user);
   }
@@ -176,28 +180,44 @@ async function refresh() {
 }
 
 async function submitForm(form) {
+  const formId = form.getAttribute("id");
   const request = Object.fromEntries(new FormData(form));
-  if (form.id === "authentication") {
+  if (formId === "authentication") {
     if (registration) await api("users", "POST", request);
     const session = await api("users/login", "POST", { email: request.email, password: request.password });
     startSession(session);
     return;
   }
-  if (form.id === "profile") {
+  if (formId === "profile") {
     startSession(await api("users/me", "PUT", request));
   } else {
     const endpoints = {
       "new-queue": ["queues", "POST"],
       "new-counter": ["visits/counters", "POST"],
       agent: ["users/agents", "POST"],
-      rename: [`queues/${request.id}`, "PUT"],
+      rename: [`queues/${request.queueId}`, "PUT"],
+      "rename-counter": [`visits/counters/${request.counterId}`, "PUT"],
+      "delete-counter": [`visits/counters/${request.counterId}`, "DELETE"],
+      "delete-queue": [`queues/${request.queueId}`, "DELETE"],
     };
-    const [path, method] = endpoints[form.id];
+    const [path, method] = endpoints[formId];
+    if (method === "DELETE") {
+      const name = form.querySelector("select").selectedOptions[0].textContent;
+      const entity = formId === "delete-queue" ? "a fila" : "o guichê";
+      if (!window.confirm(`Excluir ${entity} “${name}”?`)) return;
+      try {
+        await api(path, method);
+      } finally {
+        await refresh();
+      }
+      showNotice(formId === "delete-queue" ? "Fila excluída." : "Guichê excluído.");
+      return;
+    }
     await api(path, method, request);
     form.reset();
     await refresh();
   }
-  showNotice("Alterações salvas.");
+  showNotice(formId === "new-queue" ? "Fila criada." : "Alterações salvas.");
 }
 
 async function handleAction(button) {
@@ -245,7 +265,7 @@ content.addEventListener("invalid", (event) => {
   if (valueMissing) message = "Preencha este campo.";
   else if (typeMismatch) message = "Informe um e-mail válido.";
   else if (tooShort || tooLong) message = `Informe de ${input.minLength} a ${input.maxLength} caracteres.`;
-  else if (patternMismatch) message = "Informe um prefixo de 1 a 5 letras.";
+  else if (patternMismatch && input.name === "prefix") message = invalidPrefixMessage;
   input.focus();
   showNotice(message, true);
 }, true);

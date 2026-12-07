@@ -70,7 +70,7 @@ services:
     build:
       context: .
       dockerfile: Services/Notifications/Dockerfile
-    networks: [events]
+    networks: [services, events]
     depends_on:
       rabbitmq:
         condition: service_healthy

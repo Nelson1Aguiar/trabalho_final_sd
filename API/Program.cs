@@ -1,8 +1,11 @@
+using Observability;
 var builder = WebApplication.CreateBuilder(args);
+builder.AddApplicationLogging();
 builder.WebHost.ConfigureKestrel(server => server.Limits.MaxRequestBodySize = 16 * 1024);
 builder.Services.AddHttpForwarder();
 
 var app = builder.Build();
+app.ObserveRequests();
 var services = app.Configuration.GetRequiredSection("Services").Get<Dictionary<string, string>>()!;
 var frontend = app.Configuration.GetRequiredSection("Frontend").Value!;
 var notificationSockets = app.Configuration.GetRequiredSection("NotificationSockets").Value!;
@@ -19,4 +22,4 @@ foreach (var (name, address) in services)
 app.Map("/api/{**path}", () => Results.NotFound());
 app.MapForwarder("/socket.io/{**path}", notificationSockets);
 app.MapForwarder("/{**path}", frontend);
-app.Run();
+await app.RunObservedAsync();

@@ -163,3 +163,36 @@ From the repository root, run the database lifecycle checks against the test sta
 ```powershell
 Get-Content -Raw infra/postgres/tests/record-lifecycle.sql | docker compose exec -T postgres psql -X -U platform -d postgres
 ```
+
+## Logs de aplicação
+
+A API, Users, Queues, Visits, Notifications, Reports e o adaptador Socket.IO escrevem um objeto JSON por linha no console. O mesmo evento, com o mesmo `id`, segue em segundo plano para `POST /internal/logs` no Reports. O Reports grava os lotes em `application_logs` no seu próprio PostgreSQL. O navegador continua usando a API e o Socket.IO. As requisições públicas aos arquivos do frontend aparecem nos logs HTTP da API.
+
+| Nível | Uso |
+| --- | --- |
+| `info` | Inicialização, conexão com o broker e requisições concluídas com sucesso |
+| `warn` | Respostas HTTP 4xx e falhas recuperáveis com nova tentativa |
+| `error` | Respostas HTTP 5xx e falhas de processamento |
+| `critical` | Falhas fatais que encerram o serviço |
+
+O console usa stdout para `info` e `warn`, e stderr para `error` e `critical`. A rota HTTP registrada é o modelo da rota. O registro inclui método, status, duração em milissegundos e, quando disponível, o identificador de rastreamento. Os logs de aplicação omitem cabeçalhos, query strings, corpos de requisições e mensagens de exceções. Chamadas de saúde e de ingestão ficam fora do log de acesso.
+
+### Configuração por serviço
+
+Configure `Observability.Endpoint` e `Observability.Key` no appsettings privado de cada aplicação .NET e na seção equivalente do `settings.json` privado do Socket.IO. No Compose, o endpoint é `http://reports:8080/internal/logs`. No deploy individual, use o DNS privado e a porta do Reports. Gere uma chave aleatória exclusiva do ambiente e use o mesmo valor nos sete processos. A chave versionada serve apenas para desenvolvimento local. O frontend não recebe essa chave. Mantenha o Reports na rede privada e exponha pela API apenas a rota pública de relatórios.
+
+Somente o Reports usa `Observability.RetentionDays`. O padrão é 14 dias. A limpeza roda na inicialização e a cada hora, em lotes de mil registros.
+
+### Consulta
+
+Use `docker compose logs -f api queues reports` ou abra os logs do serviço na plataforma de deploy. Para localizar falhas no banco do Reports:
+
+```sql
+select occurred_at, service, level, message, exception_type, trace_id
+from application_logs
+where level in ('error', 'critical')
+order by occurred_at desc
+limit 50;
+```
+
+Para seguir uma requisição entre a API e o serviço, filtre pelo mesmo `trace_id` e ordene por `occurred_at`. Em caso de indisponibilidade do coletor, o console continua recebendo eventos e cada processo mantém até 2.048 registros em memória para reenvio. O banco deduplica por ID. Reinícios abruptos ou uma interrupção que esgote o buffer podem causar perda da cópia no banco.

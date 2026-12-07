@@ -46,6 +46,8 @@ public sealed class MessageBroker(IConfiguration config)
 
 public abstract class BrokerWorker(MessageBroker broker, ILogger log) : BackgroundService
 {
+    protected ILogger Logger { get; } = log;
+
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -55,11 +57,12 @@ public abstract class BrokerWorker(MessageBroker broker, ILogger log) : Backgrou
                 await using var connection = await broker.Connect(ct);
                 await using var channel = await MessageBroker.CreatePublisherChannel(connection, ct);
                 await MessageBroker.DeclareTopology(channel, ct);
+                Logger.LogInformation("RabbitMQ channel ready");
                 await ProcessMessages(connection, channel, ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                log.LogWarning(ex, "Message processing stopped. Retrying in three seconds.");
+                Logger.LogWarning(ex, "Message processing stopped. Retrying in three seconds.");
                 await Task.Delay(TimeSpan.FromSeconds(3), ct);
             }
         }
@@ -88,6 +91,7 @@ public abstract class Consumer(string queue, MessageBroker broker, ILogger log) 
             }
             catch (Exception error)
             {
+                Logger.LogError(error, "Failed to process RabbitMQ delivery");
                 stopped.TrySetException(error);
             }
         };

@@ -4,6 +4,7 @@ COPY API/API.csproj .
 RUN --mount=type=secret,id=local_ca,target=/usr/local/share/ca-certificates/ca-local.crt \
     if [ -f /usr/local/share/ca-certificates/ca-local.crt ]; then update-ca-certificates; fi \
     && dotnet restore API.csproj
+COPY Services/Infrastructure/ApplicationLogging.cs /repo/Services/Infrastructure/ApplicationLogging.cs
 COPY API/ .
 RUN dotnet publish API.csproj -c Release --no-restore -o /app
 

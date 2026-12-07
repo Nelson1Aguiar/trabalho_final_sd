@@ -5,5 +5,9 @@
     "Username": "platform",
     "Password": "rabbit-local"
   },
-  "UsersUrl": "http://users:8080"
+  "UsersUrl": "http://users:8080",
+  "Observability": {
+    "Endpoint": "http://reports:8080/internal/logs",
+    "Key": "local-example-log-key"
+  }
 }

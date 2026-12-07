@@ -111,7 +111,7 @@ export function serviceDesk(queues, counters, queueId, counterId, waitingList, h
       current
         ? `<p>${escapeHtml(current.counter)} · ${escapeHtml(current.code ?? "Reserva em andamento")}</p>
       <button data-complete="${current.id}" ${current.status === "pending" ? "disabled" : ""}>Concluir atendimento</button>`
-        : `<button data-action="callNext" ${counter?.status || !waitingList.length ? "disabled" : ""}>${counter?.status ? "Guichê ocupado" : "Chamar próxima senha"}</button>`
+        : `<button data-action="callNext" ${!counter || counter.status || !waitingList.length ? "disabled" : ""}>${counter?.status ? "Guichê ocupado" : "Chamar próxima senha"}</button>`
     }
     </div><h2>Em espera</h2>${
       waitingList.length
@@ -138,21 +138,22 @@ export function serviceDesk(queues, counters, queueId, counterId, waitingList, h
 
 export function reports(queues, filter, report) {
   const { totals, staff } = report;
-  const seconds = totals.averageWaitSeconds;
+  const seconds = totals.averageWaitSeconds == null ? null : Math.round(totals.averageWaitSeconds);
   const duration =
     seconds == null
       ? "—"
       : seconds < 60
-        ? `${Math.round(seconds)} s`
-        : `${(seconds / 60).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} min`;
+        ? `${seconds} s`
+        : `${numberFormatter.format(Math.floor(seconds / 60))} min ${seconds % 60} s`;
   const metrics = [
     ["Senhas emitidas", numberFormatter.format(totals.issued)],
     ["Chamadas", numberFormatter.format(totals.called)],
     ["Atendimentos concluídos", numberFormatter.format(totals.completed)],
-    ["Tempo médio de espera", duration],
+    ["Tempo médio até a chamada", duration, seconds == null ? "Sem chamadas registradas." : "Da emissão da senha à chamada."],
   ];
-  return `<label class="filter">Fila<select id="filter"><option value="">Todas as filas</option>${options(queues, filter)}</select></label>
-    <div class="metrics">${metrics.map(([name, value]) => `<div class="card"><span>${name}</span><strong>${value}</strong></div>`).join("")}</div>
+  return `<div class="filter"><label for="filter">Fila</label><select id="filter" aria-describedby="report-period"><option value="">Todas as filas</option>${options(queues, filter)}</select>
+      <small id="report-period">Histórico completo da seleção.</small></div>
+    <div class="metrics">${metrics.map(([name, value, detail]) => `<div class="card"><span>${name}</span><strong>${value}</strong>${detail ? `<small>${detail}</small>` : ""}</div>`).join("")}</div>
     <h2>Atendimentos concluídos por atendente</h2>${
       staff.length
         ? staff
@@ -165,16 +166,31 @@ export function reports(queues, filter, report) {
     }`;
 }
 
-export function management(queues) {
+export function management(queues, counters) {
+  const unusedQueues = queues.filter((queue) => queue.canDelete);
   return `<div class="management"><section class="card"><h2>Criar fila</h2><form id="new-queue">
     <label>Nome da fila<input name="name" minlength="2" maxlength="80" required></label>
-    <label>Prefixo da senha<input name="prefix" pattern="[A-Za-z]{1,5}" maxlength="5" placeholder="Ex.: TRI" required></label>
+    <label>Prefixo da senha<input name="prefix" pattern="[A-Za-z0-9]{1,5}" aria-describedby="prefix-help" placeholder="Ex.: FILA2" required>
+      <small id="prefix-help">De 1 a 5 letras sem acento ou números.</small></label>
     <button>Criar fila</button></form></section>
     <section class="card"><h2>Renomear fila</h2><form id="rename">
-    <label>Fila<select name="id">${options(queues)}</select></label>
+    <label>Fila<select name="queueId">${options(queues)}</select></label>
     <label>Novo nome<input name="name" minlength="2" maxlength="80" required></label><button>Salvar nome</button></form></section>
+    <section class="card"><h2>Excluir fila</h2>
+    ${unusedQueues.length ? `<form id="delete-queue">
+    <label>Fila sem senhas emitidas<select name="queueId" required>${options(unusedQueues)}</select></label>
+    <button>Excluir fila</button></form>` : "<p>Nenhuma fila sem senhas emitidas disponível para exclusão.</p>"}</section>
     <section class="card"><h2>Criar guichê</h2><form id="new-counter">
     <label>Nome do guichê<input name="name" minlength="2" maxlength="80" required></label><button>Criar guichê</button></form></section>
+    <section class="card"><h2>Renomear guichê</h2>
+    ${counters.length ? `<form id="rename-counter">
+    <label>Guichê<select name="counterId" required>${options(counters)}</select></label>
+    <label>Novo nome<input name="name" minlength="2" maxlength="80" required></label>
+    <button>Salvar nome</button></form>` : "<p>Nenhum guichê cadastrado.</p>"}</section>
+    <section class="card"><h2>Excluir guichê</h2>
+    ${counters.length ? `<form id="delete-counter">
+    <label>Guichê<select name="counterId" required>${options(counters)}</select></label>
+    <button>Excluir guichê</button></form>` : "<p>Nenhum guichê cadastrado.</p>"}</section>
     <section class="card"><h2>Cadastrar atendente</h2><form id="agent">
     <label>Nome<input name="name" minlength="2" maxlength="80" required></label>
     <label>E-mail<input name="email" type="email" required></label>

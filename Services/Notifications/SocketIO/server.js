@@ -1,3 +1,4 @@
+import { createLogger } from "./logging.js";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
@@ -7,6 +8,16 @@ import { Server } from "socket.io";
 const settings = JSON.parse(
   readFileSync(new URL("./settings.json", import.meta.url), "utf8"),
 );
+const log = createLogger(settings.Observability);
+async function stop(level, message, exitCode, error) {
+  const deadline = setTimeout(() => process.exit(exitCode), 4000);
+  await log(level, message, error);
+  clearTimeout(deadline);
+  process.exit(exitCode);
+}
+
+process.once("uncaughtException", (error) => void stop("critical", "Uncaught process exception", 1, error));
+process.once("SIGTERM", () => void stop("info", "Socket service stopping", 0));
 const broker = {
   Host: process.env.RabbitMQ__Host ?? settings.RabbitMQ.Host,
   Port: Number(process.env.RabbitMQ__Port ?? settings.RabbitMQ.Port),
@@ -24,16 +35,21 @@ io.use(async (socket, next) => {
       headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(5000),
     });
-    if (!response.ok) return next(new Error("Invalid session."));
+    if (!response.ok) {
+      log(response.status >= 500 ? "error" : "warn", "Socket session validation rejected");
+      return next(new Error("Invalid session."));
+    }
     const user = await response.json();
     socket.data.userId = user.id;
     socket.data.expiresAt = JSON.parse(Buffer.from(token.split(".")[1], "base64url")).exp * 1000;
     next();
-  } catch {
+  } catch (error) {
+    log("error", "Socket session validation failed", error);
     next(new Error("Unable to validate the session."));
   }
 });
 io.on("connection", (socket) => {
+  log("info", "Socket connected");
   socket.join(socket.data.userId);
   const expiryTimer = setTimeout(
     () => socket.disconnect(true),
@@ -54,9 +70,9 @@ async function dispatchNotices() {
         heartbeat: 15,
       });
       const connectionClosed = new Promise((resolve) => connection.once("close", resolve));
-      connection.on("error", (error) => console.error("RabbitMQ:", error.message));
+      connection.on("error", (error) => log("error", "Broker connection failed", error));
       const channel = await connection.createChannel();
-      channel.on("error", (error) => console.error("Notification channel:", error.message));
+      channel.on("error", (error) => log("error", "Notification channel failed", error));
       const channelClosed = new Promise((resolve) => channel.once("close", resolve));
       await channel.assertExchange("platform.notices", "fanout", { durable: true });
       const { queue } = await channel.assertQueue("", { exclusive: true });
@@ -77,7 +93,7 @@ async function dispatchNotices() {
       io.emit("sync");
       await Promise.race([connectionClosed, channelClosed]);
     } catch (error) {
-      console.error("Notification delivery:", error.message);
+      log("warn", "Notification delivery interrupted; reconnecting", error);
     } finally {
       await connection?.close().catch(() => {});
     }
@@ -85,5 +101,5 @@ async function dispatchNotices() {
   }
 }
 
-http.listen(8080, () => console.log("Notification sockets listening on port 8080."));
+http.listen(8080, () => log("info", "Notification sockets listening"));
 void dispatchNotices();
