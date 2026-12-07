@@ -14,7 +14,8 @@ public sealed class Counters(NpgsqlDataSource dataSource)
         await using var db = await dataSource.OpenConnectionAsync();
         return await db.QueryAsync<Counter>("""
             select c.id, c.name, v.agent, v.code, v.status from counters c
-            left join visits v on v.counter_id = c.id and v.status in ('pending', 'open')
+            left join visits v on v.counter_id = c.id and v.status in ('pending', 'open') and v.deleted_at is null
+            where c.deleted_at is null
             order by c.name
             """);
     }

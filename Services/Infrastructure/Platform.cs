@@ -66,8 +66,11 @@ public static class Platform
         await using var db = await app.Services.GetRequiredService<NpgsqlDataSource>().OpenConnectionAsync();
         await using var tx = await db.BeginTransactionAsync();
         await db.ExecuteAsync("select pg_advisory_xact_lock(9017)", transaction: tx);
-        var sql = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "schema.sql"));
-        await db.ExecuteAsync(sql, transaction: tx);
+        foreach (var fileName in new[] { "lifecycle.sql", "schema.sql" })
+        {
+            var sql = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, fileName));
+            await db.ExecuteAsync(sql, transaction: tx);
+        }
         if (useOutbox) await db.ExecuteAsync(Outbox.Schema, transaction: tx);
         await tx.CommitAsync();
         app.UseExceptionHandler();

@@ -9,7 +9,7 @@ var notificationSockets = app.Configuration.GetRequiredSection("NotificationSock
 
 app.UseWebSockets();
 app.MapGet("/health", () => Results.Ok());
-app.MapGet("/api", () => new { name = "Vez", resources = services.Keys.Select(name => $"/api/{name}") });
+app.MapGet("/api", () => new { name = "Queue Desk", resources = services.Keys.Select(name => $"/api/{name}") });
 
 foreach (var (name, address) in services)
 {

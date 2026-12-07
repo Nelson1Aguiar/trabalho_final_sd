@@ -16,7 +16,7 @@ export function authentication(registration) {
     <section class="hero">
       <h1>Your place<br><em>in line.</em></h1>
       <p>Take a ticket and track your place until an agent calls you.</p>
-      <div class="ticket-sample" aria-hidden="true"><div class="ticket-stub">VEZ</div><div class="ticket-body">
+      <div class="ticket-sample" aria-hidden="true"><div class="ticket-stub">QUEUE DESK</div><div class="ticket-body">
         <span>Queue ticket</span><strong>A–001</strong><i class="barcode"></i></div></div>
     </section>
     <section class="auth-form"><h2>${registration ? "Create account" : "Sign in"}</h2>

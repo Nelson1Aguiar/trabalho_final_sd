@@ -33,7 +33,7 @@ public sealed class Accounts(NpgsqlDataSource dataSource, PasswordHasher<string>
         await using var db = await dataSource.OpenConnectionAsync();
         var id = await db.QuerySingleOrDefaultAsync<Guid?>("""
             insert into users (name, email, password_hash, role) values (@name, @email, @hash, @role)
-            on conflict (email) do nothing returning id
+            on conflict (email) where deleted_at is null do nothing returning id
             """, new { name = registration.Name.Trim(), email, hash, role });
         return id is null ? Results.Conflict(new { error = "An account with this email already exists." })
             : Results.Created("/api/users/me", new { id });
@@ -45,6 +45,11 @@ public sealed class Accounts(NpgsqlDataSource dataSource, PasswordHasher<string>
         var password = config.RequiredValue("InitialManager:Password");
         if (password.Length is < 8 or > 128 || !MailAddress.TryCreate(email, out _))
             throw new InvalidOperationException("Check InitialManager:Email and InitialManager:Password.");
+        await using (var db = await dataSource.OpenConnectionAsync())
+        {
+            if (await db.ExecuteScalarAsync<bool>("select exists(select 1 from users where email = @email)", new { email }))
+                return;
+        }
         var result = await Register(new("Manager", email, password), "manager");
         if (result is IStatusCodeHttpResult { StatusCode: 400 })
             throw new InvalidOperationException("The initial manager account details are invalid.");
@@ -56,7 +61,7 @@ public sealed class Accounts(NpgsqlDataSource dataSource, PasswordHasher<string>
         var email = NormalizeEmail(credentials.Email);
         await using var db = await dataSource.OpenConnectionAsync();
         var account = await db.QuerySingleOrDefaultAsync<Account>(
-            "select id, name, email, role, password_hash from users where email = @email", new { email });
+            "select id, name, email, role, password_hash from users where email = @email and deleted_at is null", new { email });
         if (account is null || passwordHasher.VerifyHashedPassword(email, account.PasswordHash, credentials.Password)
             == PasswordVerificationResult.Failed) return Results.Unauthorized();
 
@@ -75,19 +80,19 @@ public sealed class Accounts(NpgsqlDataSource dataSource, PasswordHasher<string>
     public async Task<IResult> GetProfile(ClaimsPrincipal user)
     {
         await using var db = await dataSource.OpenConnectionAsync();
-        var account = await db.QuerySingleAsync<Account>(
-            "select id, name, email, role, password_hash from users where id = @id", new { id = user.UserId() });
-        return Results.Ok(account.PublicProfile());
+        var account = await db.QuerySingleOrDefaultAsync<Account>(
+            "select id, name, email, role, password_hash from users where id = @id and deleted_at is null", new { id = user.UserId() });
+        return account is null ? Results.Unauthorized() : Results.Ok(account.PublicProfile());
     }
 
     public async Task<IResult> Rename(Profile profile, ClaimsPrincipal user)
     {
         if (!Platform.IsValidName(profile.Name)) return Results.BadRequest(new { error = "The name must be between 2 and 80 characters." });
         await using var db = await dataSource.OpenConnectionAsync();
-        var account = await db.QuerySingleAsync<Account>("""
-            update users set name = @name where id = @id returning id, name, email, role, password_hash
+        var account = await db.QuerySingleOrDefaultAsync<Account>("""
+            update users set name = @name where id = @id and deleted_at is null returning id, name, email, role, password_hash
             """,
             new { id = user.UserId(), name = profile.Name.Trim() });
-        return Session(account);
+        return account is null ? Results.Unauthorized() : Session(account);
     }
 }

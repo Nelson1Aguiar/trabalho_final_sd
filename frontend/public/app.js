@@ -3,7 +3,7 @@ import { authentication, dashboard, myTickets, serviceDesk, reports, management,
 const content = document.querySelector("#content");
 const signOut = document.querySelector("#signOut");
 const notices = document.querySelector("#notices");
-let token = sessionStorage.getItem("vez.token");
+let token = sessionStorage.getItem("queue-desk.token");
 let user;
 let socket;
 let registration = false;
@@ -48,7 +48,7 @@ async function api(path, method = "GET", request) {
 
 function endSession() {
   socket?.disconnect();
-  sessionStorage.removeItem("vez.token");
+  sessionStorage.removeItem("queue-desk.token");
   token = user = null;
   receivedNotices.clear();
   notices.replaceChildren();
@@ -69,7 +69,7 @@ function scheduleRefresh() {
 function startSession(session) {
   token = session.token;
   user = session.user;
-  sessionStorage.setItem("vez.token", token);
+  sessionStorage.setItem("queue-desk.token", token);
   connect();
   renderPage();
 }

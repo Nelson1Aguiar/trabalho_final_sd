@@ -15,7 +15,7 @@ public sealed class PendingCallWorker(NpgsqlDataSource dataSource, VisitCalls ca
             {
                 await using var db = await dataSource.OpenConnectionAsync(ct);
                 var ids = await db.QueryAsync<Guid>("""
-                    select id from visits where status = 'pending'
+                    select id from visits where status = 'pending' and deleted_at is null
                     and created_at < now() - interval '5 seconds' order by created_at limit 20
                     """);
                 foreach (var id in ids) await calls.Resolve(db, id, ct);

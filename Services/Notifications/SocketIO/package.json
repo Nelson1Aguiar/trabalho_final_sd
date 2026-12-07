@@ -1,5 +1,5 @@
 {
-  "name": "vez-notification-sockets",
+  "name": "queue-desk-notification-sockets",
   "version": "1.0.0",
   "private": true,
   "type": "module",

@@ -18,11 +18,12 @@ public sealed class Tickets(NpgsqlDataSource dataSource)
     {
         await using var db = await dataSource.OpenConnectionAsync();
         await using var tx = await db.BeginTransactionAsync();
-        var prefix = await db.QuerySingleOrDefaultAsync<string>("select prefix from queues where id = @queueId for update",
+        var prefix = await db.QuerySingleOrDefaultAsync<string>("select prefix from queues where id = @queueId and deleted_at is null for update",
             new { queueId }, tx);
         if (prefix is null) return Results.NotFound();
         var existing = await db.QuerySingleOrDefaultAsync<Ticket>($"""
-            select {Columns} from tickets where queue_id = @queueId and user_id = @userId and called_at is null
+            select {Columns} from tickets
+            where queue_id = @queueId and user_id = @userId and deleted_at is null and called_at is null
             """, new { queueId, userId }, tx);
         if (existing is not null) return Results.Ok(existing);
 
@@ -34,7 +35,10 @@ public sealed class Tickets(NpgsqlDataSource dataSource)
             values (@queueId, @userId, @name, @number, @code) returning {Columns}
             """, new { queueId, userId, name, number, code }, tx);
         var first = await db.ExecuteScalarAsync<bool>("""
-            select not exists (select 1 from tickets where queue_id = @queueId and called_at is null and number < @number)
+            select not exists (
+                select 1 from tickets where queue_id = @queueId and number < @number
+                    and deleted_at is null and called_at is null
+            )
             """, new { queueId, number }, tx);
         await Outbox.Enqueue(db, tx, new(Guid.NewGuid(), "ticket.issued", queueId, ticket.IssuedAt, ticket.Id,
             userId, code, first ? userId : null, first ? code : null));
@@ -48,9 +52,11 @@ public sealed class Tickets(NpgsqlDataSource dataSource)
         return await db.QueryAsync<TicketStatus>("""
             select t.id, t.queue_id, q.name as queue, t.code, t.issued_at, t.called_at, t.counter,
                 case when t.called_at is null then (select count(*) from tickets earlier
-                    where earlier.queue_id = t.queue_id and earlier.called_at is null and earlier.number <= t.number)
+                    where earlier.queue_id = t.queue_id and earlier.number <= t.number
+                        and earlier.deleted_at is null and earlier.called_at is null)
                 end as position
-            from tickets t join queues q on q.id = t.queue_id where t.user_id = @userId
+            from tickets t join queues q on q.id = t.queue_id
+            where t.user_id = @userId and t.deleted_at is null and q.deleted_at is null
             order by (t.called_at is null) desc, t.issued_at desc limit 100
             """, new { userId });
     }
@@ -60,7 +66,9 @@ public sealed class Tickets(NpgsqlDataSource dataSource)
         await using var db = await dataSource.OpenConnectionAsync();
         return await db.QueryAsync<WaitingCustomer>("""
             select code, customer_name as name, issued_at from tickets
-            where queue_id = @queueId and called_at is null order by number limit 100
+            where queue_id = @queueId and deleted_at is null and called_at is null
+                and exists (select 1 from queues where id = @queueId and deleted_at is null)
+            order by number limit 100
             """, new { queueId });
     }
 }

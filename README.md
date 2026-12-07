@@ -1,4 +1,4 @@
-# Vez · Distributed queue management
+# Queue Desk · Distributed queue management
 
 Customers take a ticket, track their place in line and receive a private notice when an agent calls them. Agents serve customers at counters. Managers can also create queues, register agents and review wait times and completed visits.
 
@@ -10,33 +10,44 @@ From a clean checkout with Docker and Compose 2.24 or newer:
 docker compose up --build -d
 ```
 
-Open [Vez](http://localhost:8080) and use **Create account** for a customer account. The example manager is `manager@queue.local` with password `Manager-local-2026`. A fresh installation creates the **General service** queue and **Counter 01**. The gateway publishes a loopback port. Set `PORT` for Compose to change it. The [resource index](http://localhost:8080/api) lists the public REST groups. Named volumes preserve PostgreSQL and RabbitMQ data.
+Open [Queue Desk](http://localhost:8080) and use **Create account** for a customer account. The example manager is `manager@queue.local` with password `Manager-local-2026`. A fresh installation creates the **General service** queue and **Counter 01**. The gateway publishes a loopback port. Set `PORT` for Compose to change it. The [resource index](http://localhost:8080/api) lists the public REST groups. Named volumes preserve PostgreSQL and RabbitMQ data.
 
-When upgrading an installation that uses the original Portuguese schemas, follow the [database upgrade guide](infra/postgres/upgrade/README.md) before starting the application services.
+The service schemas initialize empty databases. To try this baseline alongside an older deployment, choose a separate Compose project and a free port. Existing PostgreSQL volumes require the schema version they were created with.
 
 ### Configuration by service
 
-Each executable .NET project includes a tracked `appsettings.json` with working **local examples**. A fresh checkout runs with these files. The frontend serves static files and uses same-origin paths in the browser.
+Each executable .NET project includes a tracked `appsettings.json` with working **local examples**. A fresh checkout runs with these files.
 
-| Component | Settings it uses |
-| --- | --- |
-| [API](API/appsettings.json) | Four REST destinations, the static frontend and the Socket.IO destination |
-| [Users](Services/Users/appsettings.json) | Its PostgreSQL database, JWT signing key and initial manager account |
-| [Queues](Services/Queues/appsettings.json) | Its PostgreSQL database, RabbitMQ, JWT verification and REST/gRPC listen ports |
-| [Visits](Services/Visits/appsettings.json) | Its PostgreSQL database, RabbitMQ, JWT verification and the Queues gRPC address |
-| [Reports](Services/Reports/appsettings.json) | Its PostgreSQL database, RabbitMQ and JWT verification |
-| [Notifications worker](Services/Notifications/appsettings.json) | RabbitMQ |
-| [Notifications Socket.IO adapter](Services/Notifications/SocketIO/settings.json) | RabbitMQ for notices and the Users URL to authenticate a socket |
-| Frontend | Static HTML, CSS, JavaScript and the browser Socket.IO client. Business requests use `/api`; incoming notices use `/socket.io` |
-| PostgreSQL and RabbitMQ | The official images read their own bootstrap settings from `infra/postgres/` and `infra/rabbitmq/` |
+The `API/` project is the public gateway. For example, it forwards `GET /api/queues` over HTTP to Queues, which runs the SQL query. The gateway's configuration contains the upstream URLs. Database connections belong to the four services that execute SQL. [Gateway routes](API/Program.cs) · [PostgreSQL connection setup](Services/Infrastructure/Platform.cs)
 
-**Private deployment settings.** Keep the tracked examples in place. Store full JSON copies with real values on the deployment host. The optional [Compose override](compose.settings.yaml) mounts each private file read-only into its service at runtime. This also keeps the private values out of the images. Set `SETTINGS_DIR` to the directory containing `api.json`, `users.json`, `queues.json`, `visits.json`, `reports.json`, `notifications.json` and `notification-sockets.json`, following the matching examples above. The default directory for this override is `.local/runtime-settings`.
+| Component and example | PostgreSQL database | Other settings | Private JSON filename |
+| --- | --- | --- | --- |
+| [API gateway](API/appsettings.json) | — | REST destinations, frontend and Socket.IO destination | `api.json` |
+| [Users](Services/Users/appsettings.json) | `users` | JWT signing key and initial manager account | `users.json` |
+| [Queues](Services/Queues/appsettings.json) | `queues` | RabbitMQ, JWT verification and REST/gRPC listen ports | `queues.json` |
+| [Visits](Services/Visits/appsettings.json) | `visits` | RabbitMQ, JWT verification and the Queues gRPC address | `visits.json` |
+| [Reports](Services/Reports/appsettings.json) | `reports` | RabbitMQ and JWT verification | `reports.json` |
+| [Notifications worker](Services/Notifications/appsettings.json) | — | RabbitMQ | `notifications.json` |
+| [Notifications Socket.IO adapter](Services/Notifications/SocketIO/settings.json) | — | RabbitMQ and the Users URL for session validation | `notification-sockets.json` |
+| Frontend | — | Uses same-origin `/api` and `/socket.io` paths | — |
+
+To point a service at your PostgreSQL server, fill in `Host`, `Port`, `Database`, `Username` and `Password` under `Postgres` in that service's private JSON. The local Compose example uses one PostgreSQL server at `postgres:5432` and creates the four databases listed above. [Local database initialization](infra/postgres/databases.sql)
+
+For deployment, copy the examples to the private filenames in the table and set the real values there. The optional Compose override mounts those files read-only at runtime. It reads them from `.local/runtime-settings` by default. Set the Compose variable `SETTINGS_DIR` to use another directory on the host. [Compose override](compose.settings.yaml)
 
 ```sh
 docker compose -f compose.yaml -f compose.settings.yaml up --build -d
 ```
 
-The root `.env` is optional and configures Compose, for example the published port. PostgreSQL and RabbitMQ load their infrastructure examples and accept an optional `.env` alongside each one. Their client credentials must match accounts provisioned on the corresponding server. Changing a bootstrap password in a file does not rotate an existing account in a persistent volume.
+The `.env` files serve Docker Compose and its infrastructure containers.
+
+| Optional file | Reader | Purpose |
+| --- | --- | --- |
+| `.env` | Docker Compose | Sets the published gateway port with `PORT` and can select Compose files or the settings directory |
+| `infra/postgres/.env` | PostgreSQL container | Initializes the server account with `POSTGRES_USER` and `POSTGRES_PASSWORD` |
+| `infra/rabbitmq/.env` | RabbitMQ container | Initializes the broker account with `RABBITMQ_DEFAULT_USER` and `RABBITMQ_DEFAULT_PASS` |
+
+The PostgreSQL and RabbitMQ containers use their respective `.env.example` values by default. When you provision different credentials, give each client service a matching account in its private JSON. Rotate existing accounts on the server when reusing a persistent volume.
 
 Users signs tokens with HS256. Queues, Visits and Reports must have the same `Jwt.SigningKey` to verify them. Use a private key value of at least 32 bytes for a shared deployment. The initial manager password in `Users` must be 8 to 128 characters. Replace example credentials before publishing.
 
@@ -99,11 +110,17 @@ flowchart LR
 - Issuing and reserving tickets lock the same queue row. Separate queues can progress independently. A partial unique index limits each customer to one waiting ticket per queue.
 - Partial unique indexes limit each counter and agent to one pending or open visit. Completing a visit releases both in one transaction.
 - Visits persists an operation ID before requesting a reservation. Queues records the result, including an empty queue. The recovery worker can retry the same ID after an interrupted call.
-- Queues and Visits write events to their outboxes in the same transaction as the business change. Publishers remove events after broker confirmation. Reports deduplicates deliveries by event ID.
+- Queues and Visits write events to their outboxes in the same transaction as the business change. Publishers archive the outbox rows after broker confirmation. Reports deduplicates deliveries by event ID.
 - Connected customers receive private notices. A queue update or reconnection prompts the browser to fetch current positions and visits over REST.
 - Each stateful service owns a database in PostgreSQL. Report and notification replicas share their respective durable queues. Each Socket.IO adapter has its own subscription to the notices exchange, so every replica can reach its local sockets. Local Compose runs one PostgreSQL instance and one RabbitMQ instance.
 
 To try application replicas, run `docker compose up -d --scale queues=2 --scale visits=2 --scale reports=2 --scale notifications=2 --scale notification-sockets=2`.
+
+## Stored records and messaging
+
+Every application table uses PostgreSQL `timestamptz` columns named `created_at`, `updated_at` and `deleted_at`. The database sets both initial timestamps, keeps `created_at` fixed and refreshes `updated_at` on each update. A row-level `DELETE` sets `deleted_at`. Active queries and work queues exclude archived rows. Operation IDs and event IDs remain reserved after archival so that retries cannot repeat a call or count an event twice.
+
+RabbitMQ routes `ticket.issued`, `ticket.called`, `visit.started` and `visit.completed` through the `platform.events` topic exchange to the durable `notifications` and `reports` queues. The notification worker publishes private notices through the `platform.notices` fanout exchange. Each Socket.IO adapter binds an exclusive subscription to that exchange.
 
 ## REST API
 
@@ -140,3 +157,9 @@ npm run test:e2e
 ```
 
 The test defaults to port 8080 and the example manager account. Set `BASE_URL`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` to target another installation.
+
+From the repository root, run the database lifecycle checks against the test stack. Each database rolls back its test records.
+
+```powershell
+Get-Content -Raw infra/postgres/tests/record-lifecycle.sql | docker compose exec -T postgres psql -X -U platform -d postgres
+```

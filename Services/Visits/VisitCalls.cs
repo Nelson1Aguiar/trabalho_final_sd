@@ -23,15 +23,16 @@ public sealed class VisitCalls(NpgsqlDataSource dataSource, QueueDispatch.QueueD
             return Results.BadRequest(new { error = "Provide the queue ID and operation ID." });
         await using var db = await dataSource.OpenConnectionAsync(ct);
         var agentId = user.UserId();
-        var counter = await db.QuerySingleOrDefaultAsync<string>("select name from counters where id = @CounterId", dispatchRequest);
-        if (counter is null) return Results.NotFound(new { error = "Counter not found." });
-
         await db.ExecuteAsync("""
             insert into visits (id, counter_id, counter, queue_id, agent_id, agent, status)
-            values (@OperationId, @CounterId, @counter, @QueueId, @agentId, @name, 'pending')
+            select @OperationId, id, name, @QueueId, @agentId, @name, 'pending'
+            from counters where id = @CounterId and deleted_at is null for share
             on conflict do nothing
-            """, new { dispatchRequest.OperationId, dispatchRequest.CounterId, dispatchRequest.QueueId, counter, agentId, name = user.Identity!.Name });
+            """, new { dispatchRequest.OperationId, dispatchRequest.CounterId, dispatchRequest.QueueId, agentId, name = user.Identity!.Name });
         var call = await FindById(db, dispatchRequest.OperationId);
+        if (call is null && !await db.ExecuteScalarAsync<bool>(
+            "select exists(select 1 from counters where id = @CounterId and deleted_at is null)", dispatchRequest))
+            return Results.NotFound(new { error = "Counter not found." });
         if (call is null || call.AgentId != agentId || call.QueueId != dispatchRequest.QueueId ||
             call.CounterId != dispatchRequest.CounterId)
             return Results.Conflict(new { error = "The counter or agent already has an active call." });
@@ -41,10 +42,11 @@ public sealed class VisitCalls(NpgsqlDataSource dataSource, QueueDispatch.QueueD
             try
             {
                 call = await Resolve(db, dispatchRequest.OperationId, ct);
+                if (call is null) return Results.NotFound();
             }
             catch (RpcException ex) when (ex.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded)
             {
-                log.LogWarning("Reservation {OperationId} is waiting for the queue service.", call.Id);
+                log.LogWarning("Reservation {OperationId} is waiting for the queue service.", dispatchRequest.OperationId);
                 return Results.Accepted("/api/visits", call);
             }
         }
@@ -56,12 +58,12 @@ public sealed class VisitCalls(NpgsqlDataSource dataSource, QueueDispatch.QueueD
         };
     }
 
-    public async Task<Visit> Resolve(NpgsqlConnection db, Guid id, CancellationToken ct)
+    public async Task<Visit?> Resolve(NpgsqlConnection db, Guid id, CancellationToken ct)
     {
         await using var tx = await db.BeginTransactionAsync(ct);
-        var call = await db.QuerySingleAsync<Visit>(
-            $"select {Columns} from visits where id = @id for update", new { id }, tx);
-        if (call.Status != "pending") return call;
+        var call = await db.QuerySingleOrDefaultAsync<Visit>(
+            $"select {Columns} from visits where id = @id and deleted_at is null for update", new { id }, tx);
+        if (call is null || call.Status != "pending") return call;
 
         ReservedTicket ticket;
         try
@@ -104,7 +106,7 @@ public sealed class VisitCalls(NpgsqlDataSource dataSource, QueueDispatch.QueueD
         await using var db = await dataSource.OpenConnectionAsync();
         await using var tx = await db.BeginTransactionAsync();
         var current = await db.QuerySingleOrDefaultAsync<Visit>(
-            $"select {Columns} from visits where id = @id and agent_id = @agentId for update",
+            $"select {Columns} from visits where id = @id and agent_id = @agentId and deleted_at is null for update",
             new { id, agentId }, tx);
         if (current is null) return Results.NotFound();
         if (current.Status == "completed") return Results.Ok(current);
@@ -125,12 +127,12 @@ public sealed class VisitCalls(NpgsqlDataSource dataSource, QueueDispatch.QueueD
         await using var db = await dataSource.OpenConnectionAsync();
         return await db.QueryAsync<Visit>($"""
             select {Columns} from visits
-            where (status in ('open', 'completed') or (status = 'pending' and agent_id = @id))
+            where deleted_at is null and (status in ('open', 'completed') or (status = 'pending' and agent_id = @id))
                 and (@staff or customer_id = @id)
             order by (agent_id = @id and status in ('open','pending')) desc, created_at desc limit 100
             """, new { id = user.UserId(), staff = user.IsInRole("manager") || user.IsInRole("agent") });
     }
 
     private static Task<Visit?> FindById(NpgsqlConnection db, Guid id) =>
-        db.QuerySingleOrDefaultAsync<Visit>($"select {Columns} from visits where id = @id", new { id });
+        db.QuerySingleOrDefaultAsync<Visit>($"select {Columns} from visits where id = @id and deleted_at is null", new { id });
 }

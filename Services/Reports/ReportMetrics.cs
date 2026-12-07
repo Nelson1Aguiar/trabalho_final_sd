@@ -34,11 +34,11 @@ public sealed class ReportMetrics(NpgsqlDataSource dataSource)
                 count(*) filter (where event_type = 'visit.started') as called,
                 count(*) filter (where event_type = 'visit.completed') as completed,
                 avg(wait_seconds) as average_wait_seconds
-            from report_events where (cast(@queueId as uuid) is null or queue_id = @queueId)
+            from report_events where deleted_at is null and (cast(@queueId as uuid) is null or queue_id = @queueId)
             """, new { queueId }, tx);
         var staff = await db.QueryAsync<AgentPerformance>("""
             select agent_id, (array_agg(agent order by occurred_at desc))[1] as agent, count(*) as completed
-            from report_events where event_type = 'visit.completed' and (cast(@queueId as uuid) is null or queue_id = @queueId)
+            from report_events where deleted_at is null and event_type = 'visit.completed' and (cast(@queueId as uuid) is null or queue_id = @queueId)
             group by agent_id order by completed desc, agent
             """, new { queueId }, tx);
         await tx.CommitAsync();

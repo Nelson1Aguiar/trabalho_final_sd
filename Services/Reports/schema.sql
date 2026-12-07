@@ -5,6 +5,14 @@ create table if not exists report_events (
     occurred_at timestamptz not null,
     wait_seconds double precision,
     agent_id uuid,
-    agent text
+    agent text,
+    created_at timestamptz not null default statement_timestamp(),
+    updated_at timestamptz not null default statement_timestamp(),
+    deleted_at timestamptz
 );
-create index if not exists report_events_by_time on report_events (occurred_at, event_type);
+
+create or replace trigger report_events_lifecycle
+before update or delete on report_events
+for each row execute function maintain_record_lifecycle('event_id');
+
+create index if not exists report_events_by_queue on report_events (queue_id, event_type) where deleted_at is null;

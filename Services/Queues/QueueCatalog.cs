@@ -16,7 +16,8 @@ public sealed class QueueCatalog(NpgsqlDataSource dataSource)
         await using var db = await dataSource.OpenConnectionAsync();
         return await db.QueryAsync<Queue>("""
             select q.id, q.name, q.prefix, count(t.id) as waiting from queues q
-            left join tickets t on t.queue_id = q.id and t.called_at is null
+            left join tickets t on t.queue_id = q.id and t.called_at is null and t.deleted_at is null
+            where q.deleted_at is null
             group by q.id order by q.name
             """);
     }
@@ -29,7 +30,7 @@ public sealed class QueueCatalog(NpgsqlDataSource dataSource)
         await using var db = await dataSource.OpenConnectionAsync();
         var id = await db.QuerySingleOrDefaultAsync<Guid?>("""
             insert into queues (name, prefix) values (@name, @prefix)
-            on conflict (prefix) do nothing returning id
+            on conflict (prefix) where deleted_at is null do nothing returning id
             """, new { name = request.Name.Trim(), prefix });
         return id is null ? Results.Conflict(new { error = "This prefix is already in use." })
             : Results.Created($"/api/queues/{id}", new { id });
@@ -39,7 +40,7 @@ public sealed class QueueCatalog(NpgsqlDataSource dataSource)
     {
         if (!Platform.IsValidName(request.Name)) return Results.BadRequest(new { error = "The name must be between 2 and 80 characters." });
         await using var db = await dataSource.OpenConnectionAsync();
-        var rowsAffected = await db.ExecuteAsync("update queues set name = @name where id = @id",
+        var rowsAffected = await db.ExecuteAsync("update queues set name = @name where id = @id and deleted_at is null",
             new { id, name = request.Name.Trim() });
         return rowsAffected == 0 ? Results.NotFound() : Results.NoContent();
     }
