@@ -32,14 +32,7 @@ public static class Platform
     {
         DefaultTypeMap.MatchNamesWithUnderscores = true;
         var config = builder.Configuration;
-        var connection = new NpgsqlConnectionStringBuilder
-        {
-            Host = config.RequiredValue("Postgres:Host"),
-            Port = config.GetRequiredSection("Postgres:Port").Get<int>(),
-            Database = config.RequiredValue("Postgres:Database"),
-            Username = config.RequiredValue("Postgres:Username"),
-            Password = config.RequiredValue("Postgres:Password")
-        };
+        var connection = PostgresConnection(config);
         builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection.ConnectionString));
         builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
         {
@@ -61,11 +54,20 @@ public static class Platform
         builder.Services.AddProblemDetails();
     }
 
+    private static NpgsqlConnectionStringBuilder PostgresConnection(IConfiguration config) => new()
+    {
+        Host = config.RequiredValue("Postgres:Host"),
+        Port = config.GetRequiredSection("Postgres:Port").Get<int>(),
+        Database = config.RequiredValue("Postgres:Database"),
+        Username = config.RequiredValue("Postgres:Username"),
+        Password = config.RequiredValue("Postgres:Password")
+    };
+
     public static async Task InitializeApi(this WebApplication app, bool useOutbox = false)
     {
         var dataSource = app.Services.GetRequiredService<NpgsqlDataSource>();
         if (app.Configuration["Postgres:MaintenanceDatabase"] is { Length: > 0 } maintenanceDatabase)
-            await EnsureDatabaseExists(dataSource.ConnectionString, maintenanceDatabase);
+            await EnsureDatabaseExists(PostgresConnection(app.Configuration), maintenanceDatabase);
 
         await using var db = await dataSource.OpenConnectionAsync();
         await using var tx = await db.BeginTransactionAsync();
@@ -83,9 +85,8 @@ public static class Platform
         app.MapGet("/health", () => Results.Ok());
     }
 
-    private static async Task EnsureDatabaseExists(string connectionString, string maintenanceDatabase)
+    private static async Task EnsureDatabaseExists(NpgsqlConnectionStringBuilder connection, string maintenanceDatabase)
     {
-        var connection = new NpgsqlConnectionStringBuilder(connectionString);
         var database = connection.Database!;
         connection.Database = maintenanceDatabase;
         connection.Pooling = false;
