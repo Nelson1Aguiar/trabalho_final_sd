@@ -4,9 +4,16 @@ import { setTimeout as delay } from "node:timers/promises";
 import amqp from "amqplib";
 import { Server } from "socket.io";
 
-const { RabbitMQ: broker, UsersUrl: usersUrl } = JSON.parse(
+const settings = JSON.parse(
   readFileSync(new URL("./settings.json", import.meta.url), "utf8"),
 );
+const broker = {
+  Host: process.env.RabbitMQ__Host ?? settings.RabbitMQ.Host,
+  Port: Number(process.env.RabbitMQ__Port ?? settings.RabbitMQ.Port),
+  Username: process.env.RabbitMQ__Username ?? settings.RabbitMQ.Username,
+  Password: process.env.RabbitMQ__Password ?? settings.RabbitMQ.Password,
+};
+const usersUrl = process.env.UsersUrl ?? settings.UsersUrl;
 const http = createServer((_, res) => res.writeHead(404).end());
 const io = new Server(http, { transports: ["websocket"] });
 
@@ -78,5 +85,5 @@ async function dispatchNotices() {
   }
 }
 
-http.listen(8080, "0.0.0.0", () => console.log("Notification sockets listening on port 8080."));
+http.listen(8080, () => console.log("Notification sockets listening on port 8080."));
 void dispatchNotices();
