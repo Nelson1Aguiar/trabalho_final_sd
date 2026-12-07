@@ -27,7 +27,7 @@ public sealed class Accounts(NpgsqlDataSource dataSource, PasswordHasher<string>
         if (!Platform.IsValidName(registration.Name) || email.Length > 254 ||
             !MailAddress.TryCreate(email, out var address) || address.Address != email ||
             registration.Password?.Length is not (>= 8 and <= 128))
-            return Results.BadRequest(new { error = "Enter a name, a valid email address and a password between 8 and 128 characters." });
+            return Results.BadRequest(new { code = "invalid_registration", error = "Enter a name, a valid email address and a password between 8 and 128 characters." });
 
         var hash = passwordHasher.HashPassword(email, registration.Password);
         await using var db = await dataSource.OpenConnectionAsync();
@@ -35,7 +35,7 @@ public sealed class Accounts(NpgsqlDataSource dataSource, PasswordHasher<string>
             insert into users (name, email, password_hash, role) values (@name, @email, @hash, @role)
             on conflict (email) where deleted_at is null do nothing returning id
             """, new { name = registration.Name.Trim(), email, hash, role });
-        return id is null ? Results.Conflict(new { error = "An account with this email already exists." })
+        return id is null ? Results.Conflict(new { code = "email_taken", error = "An account with this email already exists." })
             : Results.Created("/api/users/me", new { id });
     }
 
@@ -50,7 +50,7 @@ public sealed class Accounts(NpgsqlDataSource dataSource, PasswordHasher<string>
             if (await db.ExecuteScalarAsync<bool>("select exists(select 1 from users where email = @email)", new { email }))
                 return;
         }
-        var result = await Register(new("Manager", email, password), "manager");
+        var result = await Register(new("Gestor", email, password), "manager");
         if (result is IStatusCodeHttpResult { StatusCode: 400 })
             throw new InvalidOperationException("The initial manager account details are invalid.");
     }
@@ -87,7 +87,7 @@ public sealed class Accounts(NpgsqlDataSource dataSource, PasswordHasher<string>
 
     public async Task<IResult> Rename(Profile profile, ClaimsPrincipal user)
     {
-        if (!Platform.IsValidName(profile.Name)) return Results.BadRequest(new { error = "The name must be between 2 and 80 characters." });
+        if (!Platform.IsValidName(profile.Name)) return Results.BadRequest(new { code = "invalid_name", error = "The name must be between 2 and 80 characters." });
         await using var db = await dataSource.OpenConnectionAsync();
         var account = await db.QuerySingleOrDefaultAsync<Account>("""
             update users set name = @name where id = @id and deleted_at is null returning id, name, email, role, password_hash

@@ -13,7 +13,7 @@ for each row execute function maintain_record_lifecycle('id');
 create unique index if not exists active_counter_name on counters (name) where deleted_at is null;
 
 insert into counters (name)
-select 'Counter 01' where not exists (select 1 from counters);
+select 'Guichê 01' where not exists (select 1 from counters);
 
 create table if not exists visits (
     id uuid primary key,

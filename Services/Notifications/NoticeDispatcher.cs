@@ -12,9 +12,9 @@ public sealed class NoticeDispatcher(MessageBroker broker, ILogger<NoticeDispatc
     {
         var notices = new List<Notice>();
         if (queueEvent.EventType == "ticket.called" && queueEvent.UserId is Guid calledUser)
-            notices.Add(new(calledUser, $"Ticket {queueEvent.Code}, please go to {queueEvent.Counter}."));
+            notices.Add(new(calledUser, $"Senha {queueEvent.Code}, dirija-se a {queueEvent.Counter}."));
         if (queueEvent.NextUserId is Guid nextUser)
-            notices.Add(new(nextUser, $"Your ticket {queueEvent.NextCode} is next in line."));
+            notices.Add(new(nextUser, $"Sua senha {queueEvent.NextCode} é a próxima da fila."));
 
         await MessageBroker.Publish(publisher, MessageBroker.Notices, "",
             new { queueEvent.Id, queueEvent.QueueId, queueEvent.OccurredAt, notices }, ct);

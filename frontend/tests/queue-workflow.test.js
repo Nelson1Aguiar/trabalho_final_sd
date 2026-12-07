@@ -74,8 +74,14 @@ test(
   "FIFO ordering, concurrent calls, private notices and reporting",
   { timeout: 60000 },
   async (t) => {
+    const managerEmail = process.env.ADMIN_EMAIL ?? "manager@queue.local";
+    await request("users/login", {
+      method: "POST",
+      payload: { email: managerEmail, password: randomUUID() },
+      status: 401,
+    });
     const manager = await login(
-      process.env.ADMIN_EMAIL ?? "manager@queue.local",
+      managerEmail,
       process.env.ADMIN_PASSWORD ?? "Manager-local-2026",
     );
     const [ana, bia, luiz, caio] = await Promise.all([
@@ -135,11 +141,11 @@ test(
     await callNext(caio, { queueId, counterId: firstCounter, operationId: randomUUID() }, 409);
     await waitUntil(
       () => anaNotices,
-      (list) => list.some((text) => text.includes("please go to")),
+      (list) => list.some((text) => text.includes(`Senha ${firstTicket.code}, dirija-se`)),
     );
     await waitUntil(
       () => biaNotices,
-      (list) => list.some((text) => text.includes("next in line")),
+      (list) => list.some((text) => text.includes("próxima da fila")),
     );
     assert.ok(!biaNotices.some((text) => text.includes(firstTicket.code)));
     assert.equal((await request("queues/my-tickets", { token: bia }))[0].position, 1);

@@ -15,6 +15,27 @@ let revision = 0;
 let lastMarkup = "";
 let refreshTimer;
 const receivedNotices = new Set();
+const errorMessages = new Map([
+  ["invalid_registration", "Informe o nome, um e-mail válido e uma senha de 8 a 128 caracteres."],
+  ["email_taken", "Já existe uma conta com este e-mail."],
+  ["invalid_name", "O nome deve ter de 2 a 80 caracteres."],
+  ["counter_name_taken", "Já existe um guichê com este nome."],
+  ["invalid_call", "Selecione uma fila e tente chamar a senha novamente."],
+  ["counter_not_found", "Guichê não encontrado."],
+  ["call_already_active", "O guichê ou atendente já tem um atendimento em andamento."],
+  ["queue_empty", "A fila está vazia."],
+  ["queue_not_found", "Fila não encontrada."],
+  ["visit_not_open", "O atendimento ainda não foi iniciado."],
+  ["invalid_queue", "Informe um nome e um prefixo de 1 a 5 letras."],
+  ["prefix_taken", "Este prefixo já está em uso."],
+  [400, "Confira os dados informados e tente novamente."],
+  [403, "Você não tem permissão para realizar esta ação."],
+  [404, "O registro solicitado não foi encontrado."],
+  [409, "A operação não pôde ser concluída. Atualize a página e tente novamente."],
+]);
+const requestFailed = "Não foi possível concluir a solicitação. Tente novamente.";
+
+class RequestError extends Error {}
 
 function showNotice(text, error = false) {
   const notice = document.createElement("p");
@@ -22,6 +43,10 @@ function showNotice(text, error = false) {
   notice.className = error ? "error" : "success";
   notices.append(notice);
   setTimeout(() => notice.remove(), 7000);
+}
+
+function showError(error) {
+  showNotice(error instanceof RequestError ? error.message : requestFailed, true);
 }
 
 async function api(path, method = "GET", request) {
@@ -32,17 +57,21 @@ async function api(path, method = "GET", request) {
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     },
     body: request === undefined ? undefined : JSON.stringify(request),
+  }).catch(() => {
+    throw new RequestError("Não foi possível conectar ao servidor. Tente novamente.");
   });
   if (response.status === 401) {
     if (token) endSession();
-    throw new Error(
+    throw new RequestError(
       path === "users/login"
-        ? "Incorrect email or password."
-        : "Sign in again to continue.",
+        ? "E-mail ou senha incorretos."
+        : "Sua sessão expirou. Entre novamente para continuar.",
     );
   }
   const value = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(value?.error ?? "The request could not be completed.");
+  if (!response.ok) {
+    throw new RequestError(errorMessages.get(value?.code) ?? errorMessages.get(response.status) ?? requestFailed);
+  }
   return value;
 }
 
@@ -62,7 +91,7 @@ function scheduleRefresh() {
   if (!user || !["home", "counter", "reports"].includes(tab) || refreshTimer) return;
   refreshTimer = setTimeout(() => {
     refreshTimer = null;
-    refresh().catch((e) => showNotice(e.message, true));
+    refresh().catch(showError);
   }, 120);
 }
 
@@ -76,6 +105,7 @@ function startSession(session) {
 
 function connect() {
   socket?.disconnect();
+  if (!window.io) return;
   socket = window.io({ auth: { token }, transports: ["websocket"] });
   for (const event of ["connect", "sync", "queue.updated"]) socket.on(event, scheduleRefresh);
   socket.on("notice", (notice) => {
@@ -99,7 +129,7 @@ function renderPage() {
   signOut.hidden = false;
   lastMarkup = "";
   content.innerHTML = dashboard(user, tab);
-  refresh().catch((e) => showNotice(e.message, true));
+  refresh().catch(showError);
 }
 
 async function refresh() {
@@ -167,7 +197,7 @@ async function submitForm(form) {
     form.reset();
     await refresh();
   }
-  showNotice("Changes saved.");
+  showNotice("Alterações salvas.");
 }
 
 async function handleAction(button) {
@@ -195,7 +225,7 @@ async function whileSubmitting(button, execute) {
   try {
     await execute();
   } catch (error) {
-    showNotice(error.message, true);
+    showError(error);
   } finally {
     if (button.isConnected) button.disabled = false;
   }
@@ -206,6 +236,19 @@ content.addEventListener("submit", (event) => {
   const form = event.target;
   whileSubmitting(form.querySelector("button"), () => submitForm(form));
 });
+content.addEventListener("invalid", (event) => {
+  event.preventDefault();
+  const input = event.target;
+  if (input !== input.form?.querySelector(":invalid")) return;
+  const { valueMissing, typeMismatch, tooShort, tooLong, patternMismatch } = input.validity;
+  let message = "Confira o valor informado.";
+  if (valueMissing) message = "Preencha este campo.";
+  else if (typeMismatch) message = "Informe um e-mail válido.";
+  else if (tooShort || tooLong) message = `Informe de ${input.minLength} a ${input.maxLength} caracteres.`;
+  else if (patternMismatch) message = "Informe um prefixo de 1 a 5 letras.";
+  input.focus();
+  showNotice(message, true);
+}, true);
 content.addEventListener("click", (event) => {
   const button = event.target.closest(
     "button[data-action],button[data-issue],button[data-complete]",
@@ -218,7 +261,7 @@ content.addEventListener("change", (event) => {
   else if (id === "counter") counterId = value;
   else if (id === "filter") filter = value;
   else return;
-  refresh().catch((e) => showNotice(e.message, true));
+  refresh().catch(showError);
 });
 signOut.addEventListener("click", endSession);
 window.addEventListener("hashchange", renderPage);
@@ -231,7 +274,7 @@ if (token) {
     connect();
   } catch (error) {
     endSession();
-    showNotice(error.message, true);
+    showError(error);
   }
 }
 renderPage();

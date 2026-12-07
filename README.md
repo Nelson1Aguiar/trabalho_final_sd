@@ -10,7 +10,7 @@ From a clean checkout with Docker and Compose 2.24 or newer:
 docker compose up --build -d
 ```
 
-Open [Queue Desk](http://localhost:8080) and use **Create account** for a customer account. The example manager is `manager@queue.local` with password `Manager-local-2026`. A fresh installation creates the **General service** queue and **Counter 01**. The gateway publishes a loopback port. Set `PORT` for Compose to change it. The [resource index](http://localhost:8080/api) lists the public REST groups. Named volumes preserve PostgreSQL and RabbitMQ data.
+Open [Queue Desk](http://localhost:8080) and use **Criar conta** for a customer account. The example manager is `manager@queue.local` with password `Manager-local-2026`. A fresh installation creates the **Atendimento geral** queue and **Guichê 01**. The gateway publishes a loopback port. Set `PORT` for Compose to change it. The [resource index](http://localhost:8080/api) lists the public REST groups. Named volumes preserve PostgreSQL and RabbitMQ data.
 
 The service schemas initialize empty databases. To try this baseline alongside an older deployment, choose a separate Compose project and a free port. Existing PostgreSQL volumes require the schema version they were created with.
 
@@ -61,11 +61,11 @@ docker compose -f compose.yaml -f compose.ca.yaml up --build -d
 
 ## Try the queue workflow
 
-1. Sign in as a manager and open **Management**. Create a counter and a queue, or use the defaults.
-2. In separate browser sessions, register two customers and take one ticket each from **My tickets**.
-3. In the manager session, open **Counter**, select the queue and counter, then choose **Call next ticket**.
+1. Sign in as a manager and open **Gestão**. Create a counter and a queue, or use the defaults.
+2. In separate browser sessions, register two customers and take one ticket each from **Minhas senhas**.
+3. In the manager session, open **Guichê**, select the queue and counter, then choose **Chamar próxima senha**.
 4. The first customer sees the assigned counter. The second receives a notice and moves to the front of the queue.
-5. Choose **Complete visit**. Open **Reports** and select the queue to see its totals once the reporting service processes the event.
+5. Choose **Concluir atendimento**. Open **Relatórios** and select the queue to see its totals once the reporting service processes the event.
 
 ## Architecture
 

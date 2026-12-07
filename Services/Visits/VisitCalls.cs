@@ -20,7 +20,7 @@ public sealed class VisitCalls(NpgsqlDataSource dataSource, QueueDispatch.QueueD
     public async Task<IResult> CallNext(DispatchRequest dispatchRequest, ClaimsPrincipal user, CancellationToken ct)
     {
         if (dispatchRequest.OperationId == Guid.Empty || dispatchRequest.QueueId == Guid.Empty)
-            return Results.BadRequest(new { error = "Provide the queue ID and operation ID." });
+            return Results.BadRequest(new { code = "invalid_call", error = "Provide the queue ID and operation ID." });
         await using var db = await dataSource.OpenConnectionAsync(ct);
         var agentId = user.UserId();
         await db.ExecuteAsync("""
@@ -32,10 +32,10 @@ public sealed class VisitCalls(NpgsqlDataSource dataSource, QueueDispatch.QueueD
         var call = await FindById(db, dispatchRequest.OperationId);
         if (call is null && !await db.ExecuteScalarAsync<bool>(
             "select exists(select 1 from counters where id = @CounterId and deleted_at is null)", dispatchRequest))
-            return Results.NotFound(new { error = "Counter not found." });
+            return Results.NotFound(new { code = "counter_not_found", error = "Counter not found." });
         if (call is null || call.AgentId != agentId || call.QueueId != dispatchRequest.QueueId ||
             call.CounterId != dispatchRequest.CounterId)
-            return Results.Conflict(new { error = "The counter or agent already has an active call." });
+            return Results.Conflict(new { code = "call_already_active", error = "The counter or agent already has an active call." });
 
         if (call.Status == "pending")
         {
@@ -52,8 +52,8 @@ public sealed class VisitCalls(NpgsqlDataSource dataSource, QueueDispatch.QueueD
         }
         return call.Status switch
         {
-            "empty" => Results.Conflict(new { error = "The queue is empty." }),
-            "invalid" => Results.NotFound(new { error = "Queue not found." }),
+            "empty" => Results.Conflict(new { code = "queue_empty", error = "The queue is empty." }),
+            "invalid" => Results.NotFound(new { code = "queue_not_found", error = "Queue not found." }),
             _ => Results.Ok(call)
         };
     }
@@ -110,7 +110,7 @@ public sealed class VisitCalls(NpgsqlDataSource dataSource, QueueDispatch.QueueD
             new { id, agentId }, tx);
         if (current is null) return Results.NotFound();
         if (current.Status == "completed") return Results.Ok(current);
-        if (current.Status != "open") return Results.Conflict(new { error = "The visit is not open yet." });
+        if (current.Status != "open") return Results.Conflict(new { code = "visit_not_open", error = "The visit is not open yet." });
         var visit = await db.QuerySingleAsync<Visit>($"""
             update visits set status = 'completed', completed_at = clock_timestamp()
             where id = @id returning {Columns}

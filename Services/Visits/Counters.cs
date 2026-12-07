@@ -22,12 +22,12 @@ public sealed class Counters(NpgsqlDataSource dataSource)
 
     public async Task<IResult> Create(CreateCounterRequest request)
     {
-        if (!Platform.IsValidName(request.Name)) return Results.BadRequest(new { error = "The name must be between 2 and 80 characters." });
+        if (!Platform.IsValidName(request.Name)) return Results.BadRequest(new { code = "invalid_name", error = "The name must be between 2 and 80 characters." });
         await using var db = await dataSource.OpenConnectionAsync();
         var id = await db.QuerySingleOrDefaultAsync<Guid?>("""
             insert into counters (name) values (@name) on conflict do nothing returning id
             """, new { name = request.Name.Trim() });
-        return id is null ? Results.Conflict(new { error = "A counter with this name already exists." })
+        return id is null ? Results.Conflict(new { code = "counter_name_taken", error = "A counter with this name already exists." })
             : Results.Created("/api/visits/counters", new { id });
     }
 }

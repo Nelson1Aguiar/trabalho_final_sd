@@ -26,19 +26,19 @@ public sealed class QueueCatalog(NpgsqlDataSource dataSource)
     {
         var prefix = request.Prefix?.Trim().ToUpperInvariant() ?? "";
         if (!Platform.IsValidName(request.Name) || !Regex.IsMatch(prefix, "^[A-Z]{1,5}$"))
-            return Results.BadRequest(new { error = "Enter a name and a prefix of 1 to 5 letters." });
+            return Results.BadRequest(new { code = "invalid_queue", error = "Enter a name and a prefix of 1 to 5 letters." });
         await using var db = await dataSource.OpenConnectionAsync();
         var id = await db.QuerySingleOrDefaultAsync<Guid?>("""
             insert into queues (name, prefix) values (@name, @prefix)
             on conflict (prefix) where deleted_at is null do nothing returning id
             """, new { name = request.Name.Trim(), prefix });
-        return id is null ? Results.Conflict(new { error = "This prefix is already in use." })
+        return id is null ? Results.Conflict(new { code = "prefix_taken", error = "This prefix is already in use." })
             : Results.Created($"/api/queues/{id}", new { id });
     }
 
     public async Task<IResult> Rename(Guid id, RenameQueueRequest request)
     {
-        if (!Platform.IsValidName(request.Name)) return Results.BadRequest(new { error = "The name must be between 2 and 80 characters." });
+        if (!Platform.IsValidName(request.Name)) return Results.BadRequest(new { code = "invalid_name", error = "The name must be between 2 and 80 characters." });
         await using var db = await dataSource.OpenConnectionAsync();
         var rowsAffected = await db.ExecuteAsync("update queues set name = @name where id = @id and deleted_at is null",
             new { id, name = request.Name.Trim() });

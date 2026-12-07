@@ -54,4 +54,4 @@ before update or delete on reservations
 for each row execute function maintain_record_lifecycle('operation_id');
 
 insert into queues (name, prefix)
-select 'General service', 'G' where not exists (select 1 from queues where prefix = 'G');
+select 'Atendimento geral', 'G' where not exists (select 1 from queues where prefix = 'G');
