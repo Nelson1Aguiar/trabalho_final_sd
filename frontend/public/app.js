@@ -1,4 +1,5 @@
 import { authentication, dashboard, myTickets, serviceDesk, reports, management, profile } from "./views.js";
+import { apiUrl, loadEndpoints } from "./endpoints.js";
 
 const content = document.querySelector("#content");
 const signOut = document.querySelector("#signOut");
@@ -6,6 +7,10 @@ const notices = document.querySelector("#notices");
 let token = sessionStorage.getItem("queue-desk.token");
 let user;
 let socket;
+const endpoints = await loadEndpoints(location.origin).catch(error => {
+  content.textContent = "Não foi possível carregar a configuração dos serviços. Atualize a página para tentar novamente.";
+  throw error;
+});
 let registration = false;
 let tab = "home";
 let queueId,
@@ -53,7 +58,7 @@ function showError(error) {
 }
 
 async function api(path, method = "GET", request) {
-  const response = await fetch("/api/" + path, {
+  const response = await fetch(apiUrl(endpoints, path), {
     method,
     headers: {
       "content-type": "application/json",
@@ -109,7 +114,7 @@ function startSession(session) {
 function connect() {
   socket?.disconnect();
   if (!window.io) return;
-  socket = window.io({ auth: { token }, transports: ["websocket"] });
+  socket = window.io(endpoints.notifications, { auth: { token }, transports: ["websocket"] });
   for (const event of ["connect", "sync", "queue.updated"]) socket.on(event, scheduleRefresh);
   socket.on("notice", (notice) => {
     if (receivedNotices.has(notice.id)) return;

@@ -1,0 +1,7 @@
+{
+  "users": "${USERS_URL}",
+  "queues": "${QUEUES_URL}",
+  "visits": "${VISITS_URL}",
+  "reports": "${REPORTS_URL}",
+  "notifications": "${SOCKETS_URL}"
+}

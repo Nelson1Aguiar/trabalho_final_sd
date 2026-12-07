@@ -3,13 +3,15 @@ import { randomInt, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { io } from "socket.io-client";
+import { apiUrl, loadEndpoints } from "../public/endpoints.js";
 
 const base = process.env.BASE_URL ?? "http://127.0.0.1:8080";
+const endpoints = await loadEndpoints(base);
 const password = "Integration-test-2026";
 const suffix = randomUUID().slice(0, 8);
 
 async function request(path, { token, method = "GET", payload, status = 200 } = {}) {
-  const response = await fetch(base + "/api/" + path, {
+  const response = await fetch(apiUrl(endpoints, path), {
     method,
     headers: {
       "content-type": "application/json",
@@ -53,7 +55,8 @@ async function waitUntil(readValue, ready) {
 }
 
 async function listenForNotices(t, token) {
-  const socket = io(base, {
+  const socket = io(endpoints.notifications, {
+    extraHeaders: { Origin: new URL(base).origin },
     auth: { token },
     transports: ["websocket"],
     reconnection: false,
@@ -69,6 +72,21 @@ async function listenForNotices(t, token) {
   });
   return notices;
 }
+
+test("direct service origins accept the frontend preflight", async () => {
+  const origin = new URL(base).origin;
+  assert.equal(new Set([origin, ...Object.values(endpoints)]).size, 6);
+  for (const service of ["users", "queues", "visits", "reports"]) {
+    const response = await fetch(apiUrl(endpoints, service), {
+      method: "OPTIONS",
+      headers: { Origin: origin, "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "authorization,content-type" },
+    });
+    assert.equal(response.status, 204, service);
+    assert.equal(response.headers.get("access-control-allow-origin"), origin, service);
+    assert.match(response.headers.get("access-control-allow-headers"), /authorization/i);
+  }
+});
 
 test(
   "FIFO ordering, concurrent calls, private notices and reporting",

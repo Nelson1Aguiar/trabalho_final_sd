@@ -5,8 +5,11 @@
     "Username": "platform",
     "Password": "rabbit-local"
   },
-  "UsersUrl": "http://users:8080",
   "Observability": {
     "ConnectionString": "postgresql://platform:postgres-local@postgres:5432/reports"
-  }
+  },
+  "Jwt": {
+    "SigningKey": "local-development-change-this-key-before-deployment"
+  },
+  "FrontendOrigins": "http://localhost:8080,http://127.0.0.1:8080"
 }

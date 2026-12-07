@@ -1,12 +1,4 @@
 services:
-  api:
-    volumes:
-      - type: bind
-        source: ${SETTINGS_DIR:-./.local/runtime-settings}/api.json
-        target: /app/appsettings.json
-        read_only: true
-        bind:
-          create_host_path: false
   users:
     volumes:
       - type: bind

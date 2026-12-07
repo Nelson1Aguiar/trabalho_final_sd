@@ -25,7 +25,6 @@ public static class ApplicationLogging
         builder.Logging.AddProvider(writer);
         builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
         builder.Logging.AddFilter("System", LogLevel.Warning);
-        builder.Logging.AddFilter("Yarp", LogLevel.Warning);
         builder.Services.AddSingleton(writer);
         builder.Services.AddHostedService(_ => writer);
     }

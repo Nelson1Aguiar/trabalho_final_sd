@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import amqp from "amqplib";
 import { Server } from "socket.io";
+import { jwtVerify } from "jose";
 
 const settings = JSON.parse(
   readFileSync(new URL("./settings.json", import.meta.url), "utf8"),
@@ -24,28 +25,26 @@ const broker = {
   Username: process.env.RabbitMQ__Username ?? settings.RabbitMQ.Username,
   Password: process.env.RabbitMQ__Password ?? settings.RabbitMQ.Password,
 };
-const usersUrl = process.env.UsersUrl ?? settings.UsersUrl;
+const signingKey = new TextEncoder().encode(process.env.Jwt__SigningKey ?? settings.Jwt.SigningKey);
+if (signingKey.length < 32) throw new Error("Configure a JWT signing key of at least 32 bytes.");
+const origins = (process.env.FrontendOrigins ?? settings.FrontendOrigins).split(",").map(origin => origin.trim());
 const http = createServer((_, res) => res.writeHead(404).end());
-const io = new Server(http, { transports: ["websocket"] });
+const io = new Server(http, {
+  transports: ["websocket"],
+  allowRequest: (request, done) => done(null, !request.headers.origin || origins.includes(request.headers.origin)),
+});
 
 io.use(async (socket, next) => {
   try {
-    const token = socket.handshake.auth.token;
-    const response = await fetch(usersUrl + "/api/users/me", {
-      headers: { authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(5000),
+    const { payload } = await jwtVerify(socket.handshake.auth.token, signingKey, {
+      algorithms: ["HS256"], issuer: "queue", audience: "platform", requiredClaims: ["sub", "exp"],
     });
-    if (!response.ok) {
-      log(response.status >= 500 ? "error" : "warn", "Socket session validation rejected");
-      return next(new Error("Invalid session."));
-    }
-    const user = await response.json();
-    socket.data.userId = user.id;
-    socket.data.expiresAt = JSON.parse(Buffer.from(token.split(".")[1], "base64url")).exp * 1000;
+    socket.data.userId = payload.sub;
+    socket.data.expiresAt = payload.exp * 1000;
     next();
-  } catch (error) {
-    log("error", "Socket session validation failed", error);
-    next(new Error("Unable to validate the session."));
+  } catch {
+    log("warn", "Socket session validation rejected");
+    next(new Error("Invalid session."));
   }
 });
 io.on("connection", (socket) => {

@@ -10,7 +10,7 @@ From a clean checkout with Docker and Compose 2.24 or newer:
 docker compose up --build -d
 ```
 
-Open [Queue Desk](http://localhost:8080) and use **Criar conta** for a customer account. The example manager is `manager@queue.local` with password `Manager-local-2026`. A fresh installation creates the **Atendimento geral** queue and **Guichê 01**. The gateway publishes a loopback port. Set `PORT` for Compose to change it. The [resource index](http://localhost:8080/api) lists the public REST groups. Named volumes preserve PostgreSQL and RabbitMQ data.
+Open [Queue Desk](http://localhost:8080) and use **Criar conta** for a customer account. The example manager is `manager@queue.local` with password `Manager-local-2026`. A fresh installation creates the **Atendimento geral** queue and **Guichê 01**. Compose publishes the frontend on loopback. The browser sends requests to each service on its own origin. Named volumes preserve PostgreSQL and RabbitMQ data.
 
 The service schemas initialize empty databases. To try this baseline alongside an older deployment, choose a separate Compose project and a free port. Existing PostgreSQL volumes require the schema version they were created with.
 
@@ -18,18 +18,17 @@ The service schemas initialize empty databases. To try this baseline alongside a
 
 Each executable .NET project includes a tracked `appsettings.json` with working **local examples**. A fresh checkout runs with these files.
 
-The `API/` project is the public gateway. For example, it forwards `GET /api/queues` over HTTP to Queues, which runs the SQL query. The gateway's configuration contains the upstream URLs. Four services own business databases. Every backend also writes application logs to PostgreSQL. [Gateway routes](API/Program.cs) · [PostgreSQL connection setup](Services/Infrastructure/Platform.cs)
+Four services expose REST endpoints and own business databases. Every backend also writes application logs to PostgreSQL.
 
 | Component and example | PostgreSQL database | Other settings | Private JSON filename |
 | --- | --- | --- | --- |
-| [API gateway](API/appsettings.json) | — | REST destinations, frontend and Socket.IO destination | `api.json` |
 | [Users](Services/Users/appsettings.json) | `users` | JWT signing key and initial manager account | `users.json` |
 | [Queues](Services/Queues/appsettings.json) | `queues` | RabbitMQ, JWT verification and REST/gRPC listen ports | `queues.json` |
 | [Visits](Services/Visits/appsettings.json) | `visits` | RabbitMQ, JWT verification and the Queues gRPC address | `visits.json` |
 | [Reports](Services/Reports/appsettings.json) | `reports` | RabbitMQ and JWT verification | `reports.json` |
 | [Notifications worker](Services/Notifications/appsettings.json) | — | RabbitMQ | `notifications.json` |
-| [Notifications Socket.IO adapter](Services/Notifications/SocketIO/settings.json) | — | RabbitMQ and the Users URL for session validation | `notification-sockets.json` |
-| Frontend | — | Uses same-origin `/api` and `/socket.io` paths | — |
+| [Notifications Socket.IO adapter](Services/Notifications/SocketIO/settings.json) | — | RabbitMQ and JWT verification | `notification-sockets.json` |
+| Frontend | — | Public service origins in `/config/endpoints.json`, generated at container startup | — |
 
 To point a service at your PostgreSQL server, fill in `Host`, `Port`, `Database`, `Username` and `Password` under `Postgres` in that service's private JSON. The local Compose example uses one PostgreSQL server at `postgres:5432` and creates the four databases listed above. [Local database initialization](infra/postgres/databases.sql)
 
@@ -43,13 +42,13 @@ The `.env` files serve Docker Compose and its infrastructure containers.
 
 | Optional file | Reader | Purpose |
 | --- | --- | --- |
-| `.env` | Docker Compose | Sets the published gateway port with `PORT` and can select Compose files or the settings directory |
+| `.env` | Docker Compose | Selects the published ports, Compose files and settings directory |
 | `infra/postgres/.env` | PostgreSQL container | Initializes the server account with `POSTGRES_USER` and `POSTGRES_PASSWORD` |
 | `infra/rabbitmq/.env` | RabbitMQ container | Initializes the broker account with `RABBITMQ_DEFAULT_USER` and `RABBITMQ_DEFAULT_PASS` |
 
 The PostgreSQL and RabbitMQ containers use their respective `.env.example` values by default. When you provision different credentials, give each client service a matching account in its private JSON. Rotate existing accounts on the server when reusing a persistent volume.
 
-Users signs tokens with HS256. Queues, Visits and Reports must have the same `Jwt.SigningKey` to verify them. Use a private key value of at least 32 bytes for a shared deployment. The initial manager password in `Users` must be 8 to 128 characters. Replace example credentials before publishing.
+Users signs tokens with HS256. Queues, Visits, Reports and the Socket.IO adapter must have the same `Jwt.SigningKey` to verify them. Use a private key value of at least 32 bytes for a shared deployment. The initial manager password in `Users` must be 8 to 128 characters. Replace example credentials before publishing.
 
 ### Builds behind a TLS inspection proxy
 
@@ -69,40 +68,41 @@ docker compose -f compose.yaml -f compose.ca.yaml up --build -d
 
 ## Architecture
 
-[Platform.sln](Platform.sln) contains the gateway and the .NET projects under [Services](Services/). Each deployable component has its own Dockerfile.
+[Platform.sln](Platform.sln) contains the .NET projects under [Services](Services/). Each deployable component has its own Dockerfile.
 
 | Component | Responsibility |
 | --- | --- |
-| [API](API/) | Forwards REST requests to the services in [appsettings.json](API/appsettings.json) and routes static pages and Socket.IO connections to their respective backends. |
 | [Users](Services/Users/) | Registers users, verifies password hashes with ASP.NET Core Identity, manages profiles and signs JWTs with role claims. |
 | [Queues](Services/Queues/) | Issues tickets, tracks positions and reserves the next ticket over [gRPC](Services/Contracts/queues.proto). |
 | [Visits](Services/Visits/) | Manages counters, calls, completions and history. Requests ticket reservations from Queues. |
 | [Reports](Services/Reports/) | Consumes queue and visit events, stores reporting data and serves metrics over REST. |
 | [Notifications](Services/Notifications/) | The C# worker consumes domain events and prepares private messages. Its Node.js transport runs the official Socket.IO server and delivers the messages to authenticated rooms. |
-| [Frontend](frontend/) | An unprivileged Nginx container serves the browser application. The static host shares a Compose network only with the gateway. |
+| [Frontend](frontend/) | An unprivileged Nginx container serves the browser application. The browser loads public service addresses from the static host and connects to each destination directly. |
 
 ```mermaid
 flowchart LR
-  Browser -->|HTTP| API[Gateway]
-  API -->|Static files| Front[Frontend]
-  API -->|REST| U[Users]
-  API -->|REST| Q[Queues]
-  API -->|REST| V[Visits]
-  API -->|REST| R[Reports]
-  V -->|gRPC| Q
-  Q -->|AMQP events| MQ[RabbitMQ]
-  V -->|AMQP events| MQ
-  MQ -->|Domain events| R
+  Browser[Frontend in the browser]
+  Static[Nginx] -->|HTML, JS and public configuration| Browser
+  Browser -->|HTTP/REST| U[Users]
+  Browser -->|HTTP/REST| Q[Queues]
+  Browser -->|HTTP/REST| V[Visits]
+  Browser -->|HTTP/REST| R[Reports]
+  V -->|gRPC reservation| Q
+  Q -->|AMQP ticket events| MQ[RabbitMQ]
+  V -->|AMQP visit events| MQ
+  MQ -->|AMQP| R
   subgraph Notifications
-    N[.NET worker]
-    S[Socket.IO adapter]
+    N[C# notification worker]
+    S[Socket.IO transport]
   end
-  MQ -->|Domain events| N
-  N -->|Prepared notices| MQ
-  MQ -->|Per-adapter subscription| S
-  S -->|Validate session| U
-  S <-->|Socket.IO| API
-  API <-->|Socket.IO| Browser
+  MQ -->|AMQP domain events| N
+  N -->|AMQP prepared notices| MQ
+  MQ -->|AMQP per-replica subscription| S
+  S <-->|Socket.IO over WebSocket| Browser
+  U -->|SQL| DU[(PostgreSQL users)]
+  Q -->|SQL| DQ[(PostgreSQL queues)]
+  V -->|SQL| DV[(PostgreSQL visits)]
+  R -->|SQL| DR[(PostgreSQL reports)]
 ```
 
 ### Concurrency and recovery
@@ -114,13 +114,28 @@ flowchart LR
 - Connected customers receive private notices. A queue update or reconnection prompts the browser to fetch current positions and visits over REST.
 - Each stateful service owns a database in PostgreSQL. Report and notification replicas share their respective durable queues. Each Socket.IO adapter has its own subscription to the notices exchange, so every replica can reach its local sockets. Local Compose runs one PostgreSQL instance and one RabbitMQ instance.
 
-To try application replicas, run `docker compose up -d --scale queues=2 --scale visits=2 --scale reports=2 --scale notifications=2 --scale notification-sockets=2`.
+The local stack uses fixed HTTP ports. The notification worker can be replicated locally with `docker compose up -d --scale notifications=2`.
 
 ## Stored records and messaging
 
 Every application table uses PostgreSQL `timestamptz` columns named `created_at`, `updated_at` and `deleted_at`. The database sets both initial timestamps, keeps `created_at` fixed and refreshes `updated_at` on each update. A row-level `DELETE` sets `deleted_at`. Active queries and work queues exclude archived rows. Operation IDs and event IDs remain reserved after archival so that retries cannot repeat a call or count an event twice.
 
 RabbitMQ routes `ticket.issued`, `ticket.called`, `visit.started` and `visit.completed` through the `platform.events` topic exchange to the durable `notifications` and `reports` queues. The notification worker publishes private notices through the `platform.notices` fanout exchange. Each Socket.IO adapter binds an exclusive subscription to that exchange.
+
+## Public addresses
+
+| Destination | Compose default | Compose port setting | Frontend container variable |
+| --- | --- | --- | --- |
+| Frontend | http://localhost:8080 | PORT | — |
+| Users | http://localhost:8081 | USERS_PORT | USERS_URL |
+| Queues | http://localhost:8082 | QUEUES_PORT | QUEUES_URL |
+| Visits | http://localhost:8083 | VISITS_PORT | VISITS_URL |
+| Reports | http://localhost:8084 | REPORTS_PORT | REPORTS_URL |
+| Notifications (Socket.IO) | http://localhost:8085 | SOCKETS_PORT | SOCKETS_URL |
+
+Compose sets the frontend variables and the allowed browser origins from the published ports. On Railway, give each public service an HTTPS domain targeting container port 8080. Set the five frontend variables to their respective public origins (scheme and host, without a trailing slash). Set `FrontendOrigins` on each REST API and the Socket.IO adapter to the public frontend origin. Multiple origins are comma-separated. The Queues gRPC listener on container port 8081, PostgreSQL, and AMQP use the private network.
+
+Open the [deployed frontend](https://vez-frontend-production.up.railway.app). Its [public configuration](https://vez-frontend-production.up.railway.app/config/endpoints.json) lists the current addresses.
 
 ## REST API
 
@@ -132,9 +147,11 @@ Requests and responses use JSON. Login returns `token` and `user`. Send `Authori
 | `GET /api/users/me`, `PUT /api/users/me` | Read the current profile or change the name and renew the session |
 | `POST /api/users/agents` | Register an agent as a manager |
 | `GET /api/queues`, `POST /api/queues`, `PUT /api/queues/{id}` | List, create or rename queues |
+| `DELETE /api/queues/{id}` | Archive an unused queue as a manager |
 | `POST /api/queues/{id}/tickets`, `GET /api/queues/my-tickets` | Take a ticket or check ticket positions and counters |
 | `GET /api/queues/{id}/waiting` | List up to 100 waiting customers in order |
 | `GET /api/visits/counters`, `POST /api/visits/counters` | List counters and their occupancy or create a counter |
+| `PUT /api/visits/counters/{id}`, `DELETE /api/visits/counters/{id}` | Rename or archive a counter as a manager |
 | `POST /api/visits/calls` | Call the next ticket using `queueId`, `counterId` and a UUID in `operationId`. Reuse that UUID when retrying a call |
 | `POST /api/visits/{id}/complete` | Complete the authenticated agent’s visit |
 | `GET /api/visits` | Read recent visits. Customers see their own history |
@@ -148,7 +165,7 @@ Build with a .NET SDK that supports .NET 8.
 dotnet build Platform.sln -c Release
 ```
 
-The integration test runs through the gateway with real Socket.IO clients. It creates randomly suffixed accounts, a queue, counters and visits. Run it against a test or demo instance using Node.js 22.
+The integration test reads the published frontend configuration, checks browser preflights on all four REST origins and connects real Socket.IO clients directly to Notifications. It creates randomly suffixed accounts, a queue, counters and visits. Run it against a test or demo instance using Node.js 22.
 
 ```powershell
 cd frontend
@@ -166,7 +183,7 @@ Get-Content -Raw infra/postgres/tests/record-lifecycle.sql | docker compose exec
 
 ## Logs de aplicação
 
-A API, Users, Queues, Visits, Notifications, Reports e o adaptador Socket.IO escrevem um objeto JSON por linha no console. Cada processo grava seus eventos diretamente em lotes na tabela central `reports.public.application_logs`, usando o mesmo ID no console e no banco. O navegador continua usando a API e o Socket.IO. As requisições públicas aos arquivos do frontend aparecem nos logs HTTP da API.
+Users, Queues, Visits, Notifications, Reports e o adaptador Socket.IO escrevem um objeto JSON por linha no console. Cada processo grava seus eventos diretamente em lotes na tabela central `reports.public.application_logs`, usando o mesmo ID no console e no banco. Cada serviço registra as requisições que recebe. O Nginx registra o acesso aos arquivos estáticos.
 
 | Nível | Uso |
 | --- | --- |
@@ -179,13 +196,13 @@ O console usa stdout para `info` e `warn`, e stderr para `error` e `critical`. A
 
 ### Configuração por serviço
 
-Configure `Observability.ConnectionString` no appsettings privado de cada processo .NET (formato Npgsql) e no settings.json privado do Socket.IO (URI PostgreSQL). Todos apontam para o banco `reports`. O Reports cria a tabela durante a inicialização. Para os demais processos, conceda ao usuário de logs CONNECT no banco, USAGE no schema public, INSERT na tabela e SELECT na coluna id para deduplicação. O frontend acessa a API pelo navegador e não recebe credenciais de banco.
+Configure `Observability.ConnectionString` no appsettings privado de cada processo .NET (formato Npgsql) e no settings.json privado do Socket.IO (URI PostgreSQL). Todos apontam para o banco `reports`. O Reports cria a tabela durante a inicialização. Para os demais processos, conceda ao usuário de logs CONNECT no banco, USAGE no schema public, INSERT na tabela e SELECT na coluna id para deduplicação. O frontend acessa os serviços pelo navegador e não recebe credenciais de banco.
 
 Somente o Reports usa `Observability.RetentionDays`. O padrão é 14 dias. A limpeza roda na inicialização e a cada hora, em lotes de mil registros.
 
 ### Consulta
 
-Use `docker compose logs -f api queues reports` ou abra os logs do serviço na plataforma de deploy. Para localizar falhas no banco do Reports:
+Use `docker compose logs -f users queues visits reports` ou abra os logs do serviço na plataforma de deploy. Para localizar falhas no banco do Reports:
 
 ```sql
 select occurred_at, service, level, message, exception_type, trace_id
@@ -195,4 +212,4 @@ order by occurred_at desc
 limit 50;
 ```
 
-Para seguir uma requisição entre a API e o serviço, filtre pelo mesmo `trace_id` e ordene por `occurred_at`. Em caso de indisponibilidade do PostgreSQL, o console continua recebendo eventos e cada processo mantém até 2.048 registros em memória para reenvio. O banco deduplica por ID. Reinícios abruptos ou uma interrupção que esgote o buffer podem causar perda da cópia no banco.
+Para seguir uma requisição, filtre pelo `trace_id` e ordene por `occurred_at`. Em caso de indisponibilidade do PostgreSQL, o console continua recebendo eventos e cada processo mantém até 2.048 registros em memória para reenvio. O banco deduplica por ID. Reinícios abruptos ou uma interrupção que esgote o buffer podem causar perda da cópia no banco.

@@ -9,6 +9,9 @@ x-service: &service
     rabbitmq:
       condition: service_healthy
 
+x-frontend-origins: &frontend-origins
+  FrontendOrigins: "http://localhost:${PORT:-8080},http://127.0.0.1:${PORT:-8080}"
+
 services:
   postgres:
     build: ./infra/postgres
@@ -44,6 +47,9 @@ services:
     restart: unless-stopped
 
   users:
+    environment: *frontend-origins
+    ports:
+      - "127.0.0.1:${USERS_PORT:-8081}:8080"
     <<: *service
     build:
       context: .
@@ -54,12 +60,18 @@ services:
         condition: service_healthy
 
   queues:
+    environment: *frontend-origins
+    ports:
+      - "127.0.0.1:${QUEUES_PORT:-8082}:8080"
     <<: *service
     build:
       context: .
       dockerfile: Services/Queues/Dockerfile
 
   visits:
+    environment: *frontend-origins
+    ports:
+      - "127.0.0.1:${VISITS_PORT:-8083}:8080"
     <<: *service
     build:
       context: .
@@ -76,40 +88,35 @@ services:
         condition: service_healthy
 
   reports:
+    environment: *frontend-origins
+    ports:
+      - "127.0.0.1:${REPORTS_PORT:-8084}:8080"
     <<: *service
     build:
       context: .
       dockerfile: Services/Reports/Dockerfile
 
   notification-sockets:
+    environment: *frontend-origins
+    ports:
+      - "127.0.0.1:${SOCKETS_PORT:-8085}:8080"
     build: ./Services/Notifications/SocketIO
     networks: [services, events, data]
     depends_on:
-      users:
-        condition: service_started
       rabbitmq:
         condition: service_healthy
     restart: unless-stopped
 
   frontend:
     build: ./frontend
-    networks: [web]
-    restart: unless-stopped
-
-  api:
-    networks: [web, services, data]
-    build:
-      context: .
-      dockerfile: API/Dockerfile
     ports:
       - "127.0.0.1:${PORT:-8080}:8080"
-    depends_on:
-      - frontend
-      - notification-sockets
-      - users
-      - queues
-      - visits
-      - reports
+    environment:
+      USERS_URL: http://localhost:${USERS_PORT:-8081}
+      QUEUES_URL: http://localhost:${QUEUES_PORT:-8082}
+      VISITS_URL: http://localhost:${VISITS_PORT:-8083}
+      REPORTS_URL: http://localhost:${REPORTS_PORT:-8084}
+      SOCKETS_URL: http://localhost:${SOCKETS_PORT:-8085}
     restart: unless-stopped
 
 volumes:
@@ -117,9 +124,7 @@ volumes:
   messages:
 
 networks:
-  web:
   services:
-    internal: true
   data:
     internal: true
   events:

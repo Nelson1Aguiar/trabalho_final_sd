@@ -1,8 +1,0 @@
-@base = http://localhost:8080
-
-GET {{base}}/api
-Accept: application/json
-
-###
-
-GET {{base}}/health

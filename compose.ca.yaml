@@ -4,8 +4,6 @@ x-certificate: &certificate
       - local_ca
 
 services:
-  api:
-    <<: *certificate
   users:
     <<: *certificate
   queues:

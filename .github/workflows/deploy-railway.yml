@@ -30,7 +30,6 @@ jobs:
             context: Services/Notifications/SocketIO
           - service: vez-frontend
             context: frontend
-          - service: vez-api
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
