@@ -18,7 +18,7 @@ The service schemas initialize empty databases. To try this baseline alongside a
 
 Each executable .NET project includes a tracked `appsettings.json` with working **local examples**. A fresh checkout runs with these files.
 
-Four services expose REST endpoints and own business databases. Every backend also writes application logs to PostgreSQL.
+Four services expose REST endpoints and own business databases. Each service writes logs to its own PostgreSQL database. The notification worker and its Socket.IO transport share the notifications database.
 
 | Component and example | PostgreSQL database | Other settings | Private JSON filename |
 | --- | --- | --- | --- |
@@ -26,11 +26,11 @@ Four services expose REST endpoints and own business databases. Every backend al
 | [Queues](Services/Queues/appsettings.json) | `queues` | RabbitMQ, JWT verification and REST/gRPC listen ports | `queues.json` |
 | [Visits](Services/Visits/appsettings.json) | `visits` | RabbitMQ, JWT verification and the Queues gRPC address | `visits.json` |
 | [Reports](Services/Reports/appsettings.json) | `reports` | RabbitMQ and JWT verification | `reports.json` |
-| [Notifications worker](Services/Notifications/appsettings.json) | — | RabbitMQ | `notifications.json` |
-| [Notifications Socket.IO adapter](Services/Notifications/SocketIO/settings.json) | — | RabbitMQ and JWT verification | `notification-sockets.json` |
+| [Notifications worker](Services/Notifications/appsettings.json) | `notifications` | RabbitMQ | `notifications.json` |
+| [Notifications Socket.IO adapter](Services/Notifications/SocketIO/settings.json) | `notifications` | RabbitMQ and JWT verification | `notification-sockets.json` |
 | Frontend | — | Public service origins in `/config/endpoints.json`, generated at container startup | — |
 
-To point a service at your PostgreSQL server, fill in `Host`, `Port`, `Database`, `Username` and `Password` under `Postgres` in that service's private JSON. The local Compose example uses one PostgreSQL server at `postgres:5432` and creates the four databases listed above. [Local database initialization](infra/postgres/databases.sql)
+To point a service at your PostgreSQL server, fill in `Host`, `Port`, `Database`, `Username` and `Password` under `Postgres` in that service's private JSON. The local Compose example uses one PostgreSQL server at `postgres:5432` and creates the five databases listed above. [Local database initialization](infra/postgres/databases.sql)
 
 For deployment, copy the examples to the private filenames in the table and set the real values there. The optional Compose override mounts those files read-only at runtime. It reads them from `.local/runtime-settings` by default. Set the Compose variable `SETTINGS_DIR` to use another directory on the host. [Compose override](compose.settings.yaml)
 
@@ -43,7 +43,7 @@ The `.env` files serve Docker Compose and its infrastructure containers.
 | Optional file | Reader | Purpose |
 | --- | --- | --- |
 | `.env` | Docker Compose | Selects the published ports, Compose files and settings directory |
-| `infra/postgres/.env` | PostgreSQL container | Initializes the server account with `POSTGRES_USER` and `POSTGRES_PASSWORD` |
+| `infra/postgres/.env` | PostgreSQL container | Initializes the server account and supplies the five service passwords (`USERS_DB_PASSWORD` through `NOTIFICATIONS_DB_PASSWORD`) |
 | `infra/rabbitmq/.env` | RabbitMQ container | Initializes the broker account with `RABBITMQ_DEFAULT_USER` and `RABBITMQ_DEFAULT_PASS` |
 
 The PostgreSQL and RabbitMQ containers use their respective `.env.example` values by default. When you provision different credentials, give each client service a matching account in its private JSON. Rotate existing accounts on the server when reusing a persistent volume.
@@ -103,6 +103,8 @@ flowchart LR
   Q -->|SQL| DQ[(PostgreSQL queues)]
   V -->|SQL| DV[(PostgreSQL visits)]
   R -->|SQL| DR[(PostgreSQL reports)]
+  N -->|SQL logs| DN[(PostgreSQL notifications)]
+  S -->|SQL logs| DN
 ```
 
 ### Concurrency and recovery
@@ -183,7 +185,7 @@ Get-Content -Raw infra/postgres/tests/record-lifecycle.sql | docker compose exec
 
 ## Logs de aplicação
 
-Users, Queues, Visits, Notifications, Reports e o adaptador Socket.IO escrevem um objeto JSON por linha no console. Cada processo grava seus eventos diretamente em lotes na tabela central `reports.public.application_logs`, usando o mesmo ID no console e no banco. Cada serviço registra as requisições que recebe. O Nginx registra o acesso aos arquivos estáticos.
+Users, Queues, Visits, Notifications, Reports e o adaptador Socket.IO escrevem um objeto JSON por linha no console. Cada processo grava seus eventos diretamente em lotes na tabela `public.application_logs` do banco do próprio serviço, usando o mesmo ID no console e no banco. Cada serviço registra as requisições que recebe. O Nginx registra o acesso aos arquivos estáticos.
 
 | Nível | Uso |
 | --- | --- |
@@ -196,13 +198,26 @@ O console usa stdout para `info` e `warn`, e stderr para `error` e `critical`. A
 
 ### Configuração por serviço
 
-Configure `Observability.ConnectionString` no appsettings privado de cada processo .NET (formato Npgsql) e no settings.json privado do Socket.IO (URI PostgreSQL). Todos apontam para o banco `reports`. O Reports cria a tabela durante a inicialização. Para os demais processos, conceda ao usuário de logs CONNECT no banco, USAGE no schema public, INSERT na tabela e SELECT na coluna id para deduplicação. O frontend acessa os serviços pelo navegador e não recebe credenciais de banco.
+Os dois processos de Notificações usam o banco `notifications`. A coluna `service` distingue o worker (`Notifications`) do transporte (`notification-sockets`). Cada serviço usa sua configuração `Postgres` para dados e logs. A gravação de logs usa uma conexão separada, fora das transações de negócio. Cada processo .NET aplica a retenção no seu banco, inclusive o worker de Notificações para os dois processos. O padrão de `Observability.RetentionDays` é 14. A limpeza roda na inicialização e a cada hora em lotes de mil.
 
-Somente o Reports usa `Observability.RetentionDays`. O padrão é 14 dias. A limpeza roda na inicialização e a cada hora, em lotes de mil registros.
+O PostgreSQL do Compose provisiona um login `queue_desk_<serviço>` por banco e retira o privilégio de conexão de `PUBLIC` nos cinco bancos. O bootstrap administrativo cria as tabelas de logs antes da inicialização dos serviços. Em PostgreSQL gerenciado, execute `infra/postgres/databases.sql` como administrador para cada banco, com `psql -v db_name=... -v service_role=... -f infra/postgres/databases.sql` e a senha inicial na variável de ambiente `SERVICE_DB_PASSWORD`. Reexecutar preserva a senha de um papel já existente.
+
+### Migração de uma instalação com logs centralizados
+
+Em um volume Compose existente, execute na raiz do repositório:
+
+```sh
+docker compose up -d --build --wait postgres
+docker compose exec -T postgres sh /docker-entrypoint-initdb.d/01-services.sh
+docker compose up -d --build
+python infra/postgres/migrate-service-logs.py --compose --user platform
+```
+
+Use o nome do administrador da instalação no último comando. Em instalações com JSON privado, atualize as credenciais `Postgres` dos serviços e configure os dois processos de Notificações com o mesmo banco antes de iniciar as novas versões. Para um servidor remoto, use as variáveis de conexão do cliente PostgreSQL, um `psql` no PATH e execute o script sem `--compose`. O parâmetro `--prefix vez_` seleciona os bancos do Railway. A migração pode ser repetida. Ela compara cada lote no destino antes de removê-lo da origem. Registros históricos do antigo gateway são movidos para `reports.public.retired_gateway_logs`, com a mesma retenção. Os bancos e volumes de negócio são preservados.
 
 ### Consulta
 
-Use `docker compose logs -f users queues visits reports` ou abra os logs do serviço na plataforma de deploy. Para localizar falhas no banco do Reports:
+Use `docker compose logs -f users queues visits reports notifications notification-sockets` ou abra os logs do serviço na plataforma de deploy. Para localizar falhas, conecte-se ao banco do serviço e execute a consulta abaixo.
 
 ```sql
 select occurred_at, service, level, message, exception_type, trace_id

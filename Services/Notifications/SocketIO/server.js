@@ -9,7 +9,7 @@ import { jwtVerify } from "jose";
 const settings = JSON.parse(
   readFileSync(new URL("./settings.json", import.meta.url), "utf8"),
 );
-const log = createLogger(settings.Observability);
+const log = createLogger(settings.Postgres);
 async function stop(level, message, exitCode, error) {
   const deadline = setTimeout(() => process.exit(exitCode), 4000);
   await log(level, message, error);

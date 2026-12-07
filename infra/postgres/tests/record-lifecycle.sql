@@ -93,3 +93,19 @@ begin
     assert exists (select 1 from report_events where event_id = event_key and deleted_at is not null);
 end $$;
 rollback;
+
+\connect notifications
+do $$
+declare
+    source text;
+    target text;
+    services constant text[] := array['users', 'queues', 'visits', 'reports', 'notifications'];
+begin
+    assert to_regclass('public.application_logs') is not null;
+    foreach source in array services loop
+        foreach target in array services loop
+            assert has_database_privilege('queue_desk_' || source, target, 'CONNECT') = (source = target),
+                format('Unexpected CONNECT permission from %s to %s', source, target);
+        end loop;
+    end loop;
+end $$;

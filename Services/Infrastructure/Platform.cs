@@ -39,8 +39,6 @@ public static class Platform
             .WithOrigins(origins)
             .WithHeaders("Authorization", "Content-Type")
             .WithMethods("GET", "POST", "PUT", "DELETE")));
-        var connection = PostgresConnection(config);
-        builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection.ConnectionString));
         builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
         {
             options.MapInboundClaims = false;
@@ -61,7 +59,7 @@ public static class Platform
         builder.Services.AddProblemDetails();
     }
 
-    private static NpgsqlConnectionStringBuilder PostgresConnection(IConfiguration config) => new()
+    internal static NpgsqlConnectionStringBuilder PostgresConnection(IConfiguration config) => new()
     {
         Host = config.RequiredValue("Postgres:Host"),
         Port = config.GetRequiredSection("Postgres:Port").Get<int>(),
@@ -73,9 +71,6 @@ public static class Platform
     public static async Task InitializeApi(this WebApplication app, bool useOutbox = false)
     {
         var dataSource = app.Services.GetRequiredService<NpgsqlDataSource>();
-        if (app.Configuration["Postgres:MaintenanceDatabase"] is { Length: > 0 } maintenanceDatabase)
-            await EnsureDatabaseExists(PostgresConnection(app.Configuration), maintenanceDatabase);
-
         await using var db = await dataSource.OpenConnectionAsync();
         await using var tx = await db.BeginTransactionAsync();
         await db.ExecuteAsync("select pg_advisory_xact_lock(9017)", transaction: tx);
@@ -91,23 +86,6 @@ public static class Platform
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapGet("/health", () => Results.Ok());
-    }
-
-    private static async Task EnsureDatabaseExists(NpgsqlConnectionStringBuilder connection, string maintenanceDatabase)
-    {
-        var database = connection.Database!;
-        connection.Database = maintenanceDatabase;
-        connection.Pooling = false;
-        await using var db = new NpgsqlConnection(connection.ConnectionString);
-        await db.OpenAsync();
-        await db.ExecuteAsync("select pg_advisory_lock(9018)");
-        var exists = await db.ExecuteScalarAsync<bool>(
-            "select exists (select 1 from pg_database where datname = @database)", new { database });
-        if (!exists)
-        {
-            using var commandBuilder = new NpgsqlCommandBuilder();
-            await db.ExecuteAsync($"create database {commandBuilder.QuoteIdentifier(database)}");
-        }
     }
 
     public static Guid UserId(this ClaimsPrincipal user) => Guid.Parse(user.FindFirstValue("sub")!);

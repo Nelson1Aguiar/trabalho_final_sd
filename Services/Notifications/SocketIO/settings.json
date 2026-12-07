@@ -5,11 +5,15 @@
     "Username": "platform",
     "Password": "rabbit-local"
   },
-  "Observability": {
-    "ConnectionString": "postgresql://platform:postgres-local@postgres:5432/reports"
-  },
   "Jwt": {
     "SigningKey": "local-development-change-this-key-before-deployment"
   },
-  "FrontendOrigins": "http://localhost:8080,http://127.0.0.1:8080"
+  "FrontendOrigins": "http://localhost:8080,http://127.0.0.1:8080",
+  "Postgres": {
+    "Host": "postgres",
+    "Port": 5432,
+    "Database": "notifications",
+    "Username": "queue_desk_notifications",
+    "Password": "notifications-local"
+  }
 }

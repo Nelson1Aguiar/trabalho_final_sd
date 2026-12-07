@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
+using Infrastructure;
 using Npgsql;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -20,13 +21,17 @@ public static class ApplicationLogging
 {
     public static void AddApplicationLogging(this WebApplicationBuilder builder)
     {
-        var writer = new LogWriter(builder.Environment.ApplicationName, builder.Configuration);
+        var connection = Platform.PostgresConnection(builder.Configuration);
+        builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection.ConnectionString));
+        var logConnection = new NpgsqlConnectionStringBuilder(connection.ConnectionString) { MaxPoolSize = 2, Timeout = 4 };
+        var writer = new LogWriter(builder.Environment.ApplicationName, logConnection.ConnectionString);
         builder.Logging.ClearProviders();
         builder.Logging.AddProvider(writer);
         builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
         builder.Logging.AddFilter("System", LogLevel.Warning);
         builder.Services.AddSingleton(writer);
         builder.Services.AddHostedService(_ => writer);
+        builder.Services.AddHostedService<LogRetention>();
     }
 
     public static async Task RunObservedAsync(this WebApplication app, Func<Task>? initialize = null)
@@ -76,14 +81,14 @@ public sealed class LogWriter : BackgroundService, ILoggerProvider
 {
     private readonly Channel<LogEntry> queue = Channel.CreateBounded<LogEntry>(2048);
     private readonly string service;
-    private readonly string? connectionString;
+    private readonly string connectionString;
     private long dropped;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public LogWriter(string service, IConfiguration config)
+    public LogWriter(string service, string connectionString)
     {
         this.service = service;
-        connectionString = config["Observability:ConnectionString"];
+        this.connectionString = connectionString;
     }
 
     public ILogger CreateLogger(string categoryName) => new ServiceLogger(this, categoryName);
@@ -115,8 +120,6 @@ public sealed class LogWriter : BackgroundService, ILoggerProvider
 
     private async Task SaveAsync(IEnumerable<LogEntry> entries, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(connectionString))
-            throw new InvalidOperationException("Configure Observability:ConnectionString.");
         await using var db = new NpgsqlConnection(connectionString);
         await db.OpenAsync(ct);
         await using var command = new NpgsqlCommand("""

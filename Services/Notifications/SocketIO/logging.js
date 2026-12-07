@@ -4,7 +4,11 @@ import { setTimeout as delay } from "node:timers/promises";
 
 export function createLogger(settings = {}) {
   const pool = new pg.Pool({
-    connectionString: process.env.Observability__ConnectionString ?? settings.ConnectionString,
+    host: process.env.Postgres__Host ?? settings.Host,
+    port: Number(process.env.Postgres__Port ?? settings.Port),
+    database: process.env.Postgres__Database ?? settings.Database,
+    user: process.env.Postgres__Username ?? settings.Username,
+    password: process.env.Postgres__Password ?? settings.Password,
     max: 2, connectionTimeoutMillis: 4000,
   });
   pool.on("error", error => output(entry("error", "Idle log database connection failed", error)));

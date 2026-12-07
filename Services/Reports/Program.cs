@@ -1,4 +1,4 @@
-﻿using Observability;
+using Observability;
 using Infrastructure;
 using Reports;
 
@@ -8,7 +8,6 @@ builder.AddApiServices();
 builder.Services.AddSingleton<MessageBroker>();
 builder.Services.AddHostedService<ReportProjection>();
 builder.Services.AddSingleton<ReportMetrics>();
-builder.Services.AddHostedService<LogRetention>();
 var app = builder.Build();
 app.ObserveRequests();
 app.MapGet("/api/reports", (Guid? queueId, ReportMetrics reportMetrics) => reportMetrics.GetMetrics(queueId))
