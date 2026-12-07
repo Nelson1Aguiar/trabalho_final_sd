@@ -23,12 +23,12 @@ const pages = {
   ],
   management: [
     "Gestão",
-    "sliders-horizontal",
+    "gear",
     "Organize as filas, os guichês e o acesso da equipe.",
   ],
   profile: [
     "Perfil",
-    "user-circle",
+    "user",
     "Consulte os dados e as permissões da sua conta.",
   ],
 };
@@ -65,7 +65,7 @@ function initials(name) {
   );
 }
 export function identity(user) {
-  return `<span class="avatar">${initials(user.name)}</span><span class="id-text">${e(user.name)}<small>${roles[user.role]}</small></span>`;
+  return `<span class="avatar">${initials(user.name)}</span><span class="id-text"><span>${e(user.name)}</span><small>${roles[user.role]}</small></span>`;
 }
 function passwordField(label, name, creating = true) {
   return `<label>${label}<span class="password"><input name="${name}" type="password" autocomplete="${creating ? "new-password" : "current-password"}" ${creating ? 'minlength="8"' : ""} maxlength="128" required><button type="button" class="icon-btn" data-action="password" aria-label="Mostrar senha" aria-pressed="false">${icon("eye")}</button></span>${creating ? "<small>Use de 8 a 128 caracteres.</small>" : ""}</label>`;
@@ -114,29 +114,22 @@ export function myTickets(queues, tickets, visits) {
   const ticketCard = (t) => {
     const done = completed(t);
     const called = t.calledAt && !done;
+    const detail = t.calledAt
+      ? `${e(t.counter)} · ${asTime(t.calledAt)}`
+      : `Posição na fila <b>${e(t.position)}ª</b>`;
     return `<article class="pass ${done ? "finished" : called ? "called" : ""}">
-      <div class="pass-head"><span>${icon("ticket")}${e(t.queue)}</span>${pill(done ? "Concluída" : called ? "Chamada" : "Em espera", called ? "mint" : "")}</div>
-      <strong class="pass-code">${e(t.code)}</strong><p>${t.calledAt ? `${e(t.counter)} · ${asTime(t.calledAt)}` : `Posição na fila <b>${t.position}ª</b>`}</p>
-      <div class="pass-foot">${icon("clock")}Emitida em ${asDate(t.issuedAt)}</div></article>`;
+      <div class="pass-head"><h3>${e(t.queue)}</h3>${pill(done ? "Concluída" : called ? "Chamada" : "Em espera")}</div>
+      <strong class="pass-code${t.code.length > 6 ? " long" : ""}">${e(t.code)}</strong><p>${detail}</p>
+      <div class="pass-foot">Emitida em ${asDate(t.issuedAt)}<span aria-hidden="true"></span></div></article>`;
   };
-  return `<div class="split ${active.length ? "active-tickets" : ""}"><section class="panel">${sectionHead("stack", "Filas disponíveis", count(queues.length))}
-    <div class="rows">${
-      queues
-        .map(
-          (
-            q,
-          ) => `<article class="item">${tile("stack")}<div class="grow"><h3>${e(q.name)}</h3><p>${number.format(q.waiting)} em espera</p></div>
-    <button class="compact" data-issue="${e(q.id)}" ${waiting.has(q.id) ? "disabled" : ""}>${waiting.has(q.id) ? "Senha retirada" : "Retirar senha"}</button></article>`,
-        )
-        .join("") ||
-      empty(
-        "stack",
-        "Nenhuma fila disponível",
-        "As filas cadastradas aparecerão aqui.",
-      )
-    }</div></section>
-    <section class="panel">${sectionHead("ticket", "Suas senhas", count(tickets.length))}<div class="passes">${active.map(ticketCard).join("") || empty("ticket", past.length ? "Nenhuma senha em andamento." : "Você ainda não retirou uma senha.", "Escolha uma fila disponível para começar.")}
-      ${past.length ? `<details class="past-tickets"><summary>Senhas concluídas (${past.length})</summary>${past.map(ticketCard).join("")}</details>` : ""}</div></section></div>`;
+  const history = past.length ? `<details class="past-tickets"><summary>${icon("caret-down")}Senhas concluídas (${past.length})</summary>${past.map(ticketCard).join("")}</details>` : "";
+  const queueRows = queues.map((q) => `<article class="queue-row">
+    <span class="prefix">${e(q.prefix)}</span><h3>${e(q.name)}</h3><span class="waiting">${number.format(q.waiting)} em espera</span>
+    <button class="compact" data-issue="${e(q.id)}" ${waiting.has(q.id) ? "disabled" : ""}>${waiting.has(q.id) ? "Senha retirada" : "Retirar senha"}</button></article>`).join("");
+  return `<div class="tickets-layout"><section><h2>Suas senhas</h2><div class="passes">
+    ${active.map(ticketCard).join("") || empty("ticket", past.length ? "Nenhuma senha em andamento." : "Você ainda não retirou uma senha.", "Escolha uma fila disponível para começar.")}${history}
+    </div></section><section><h2>Filas disponíveis</h2><div class="queue-list">
+    ${queueRows || empty("stack", "Nenhuma fila disponível", "As filas cadastradas aparecerão aqui.")}</div></section></div>`;
 }
 function options(items, selected) {
   return items

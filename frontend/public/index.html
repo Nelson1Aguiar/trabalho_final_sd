@@ -3,7 +3,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#302254" />
+    <meta name="theme-color" content="#003930" />
+    <script src="/theme.js"></script>
+    <link rel="icon" type="image/svg+xml" href="/ticket.svg" />
     <title>Fila Digital · Atendimento</title>
     <link rel="stylesheet" href="/fonts/icons/style.css" />
     <link rel="stylesheet" href="/styles.css" />
@@ -14,18 +16,16 @@
     <a class="skip" href="#workspace">Pular para o conteúdo</a>
     <header class="topbar">
       <div class="top-inner">
-        <a
-          class="brand"
-          href="#home"
-          aria-label="Página inicial da Fila Digital"
-          ><span class="brand-mark" aria-hidden="true"><i></i></span>Fila<span
-            >Digital</span
-          ></a
-        >
+        <a class="brand" href="#home" aria-label="Página inicial da Fila Digital">
+          <i class="ph ph-ticket" aria-hidden="true"></i>Fila Digital
+        </a>
+        <button id="theme" class="theme" type="button" role="switch" aria-checked="false" aria-label="Modo escuro">
+          <i class="ph ph-sun" aria-hidden="true"></i><span class="track" aria-hidden="true"></span><i class="ph ph-moon" aria-hidden="true"></i>
+        </button>
         <div class="session" hidden id="session">
           <a href="#profile" id="identity" class="identity"></a
           ><button id="signOut" class="quiet">
-            <i class="ph ph-sign-out" aria-hidden="true"></i>Sair
+            Sair
           </button>
         </div>
       </div>
